@@ -76,7 +76,7 @@
     border-color: #161616;
     text-shadow: none;
   }
-  #audioBtn, #settingsBtn, #profileBtn, #rankingBtn {
+  #audioBtn, #fullscreenBtn, #settingsBtn, #profileBtn, #rankingBtn {
     pointer-events: auto;
     border: 2px solid rgba(255, 255, 255, 0.45);
     background: rgba(7, 20, 38, 0.78);
@@ -88,7 +88,7 @@
     backdrop-filter: blur(5px);
     touch-action: manipulation;
   }
-  #audioBtn:active, #settingsBtn:active, #profileBtn:active, #rankingBtn:active { transform: scale(0.92); }
+  #audioBtn:active, #fullscreenBtn:active, #settingsBtn:active, #profileBtn:active, #rankingBtn:active { transform: scale(0.92); }
   #hud:not(.menu-mode) #settingsBtn,
   #hud:not(.menu-mode) #profileBtn,
   #hud:not(.menu-mode) #rankingBtn {
@@ -226,6 +226,38 @@
   .ranking-pos { width: 28px; color: #fde047; }
   .ranking-nick { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ranking-time { font-variant-numeric: tabular-nums; }
+  .mode-row {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 8px;
+  }
+  .mode-btn {
+    font-family: 'Inter', Arial, sans-serif;
+    font-weight: 900;
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    border: 2px solid #161616;
+    background: #1e293b;
+    color: #fff;
+    box-shadow: 0 3px 0 #161616;
+    cursor: pointer;
+  }
+  #lobbyOverlay .mode-btn {
+    pointer-events: auto;
+  }
+  .mode-btn.active {
+    background: #fde047;
+    color: #161616;
+  }
+  .ranking-tabs {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 10px;
+  }
   .verified-badge {
     width: 20px;
     height: 20px;
@@ -1151,6 +1183,7 @@
     <button id="rankingBtn" class="hidden" type="button" title="Ranking">🏅</button>
     <button id="profileBtn" class="hidden" type="button" title="Perfil">👤</button>
     <button id="settingsBtn" class="hidden" type="button" title="Configurações da Conta">⚙️</button>
+    <button id="fullscreenBtn" type="button" title="Tela cheia">⛶</button>
     <button id="audioBtn" type="button" title="Ligar/Desligar som">🔊</button>
   </div>
 </div>
@@ -1198,6 +1231,10 @@
 
   <div class="play-cta-wrap">
     <div class="tap-to-play">TOQUE PARA JOGAR</div>
+    <div class="mode-row">
+      <button class="mode-btn active" id="modeNormalBtn" type="button">MODO NORMAL</button>
+      <button class="mode-btn" id="modeNoCoinBtn" type="button">NO COIN</button>
+    </div>
     <div class="lobby-actions">
       <!-- Botão Cofre -->
       <button class="vault-btn vault-btn-img" id="vaultBtn" type="button" title="Cofre" aria-label="Abrir Cofre"><img class="vault-btn-pic" src="data:image/jpeg;base64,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" alt="Cofre"></button>
@@ -1247,6 +1284,10 @@
       <button class="vault-close" id="rankingCloseX" type="button" aria-label="Fechar">✕</button>
     </div>
     <p class="auth-subtitle" style="margin-bottom:10px">QUEM FICA MAIS TEMPO NUMA PARTIDA</p>
+    <div class="ranking-tabs">
+      <button class="mode-btn" id="rankNormalTab" type="button">NORMAL</button>
+      <button class="mode-btn" id="rankNoCoinTab" type="button">NO COIN</button>
+    </div>
     <div id="rankingList" class="ranking-list"></div>
     <div class="settings-actions">
       <button class="btn-neutral" id="rankingCloseBtn" type="button">FECHAR</button>
@@ -1605,6 +1646,12 @@
       playTone(900, 0.28, 'square', 0.14, 320);
       playTone(1420, 0.42, 'triangle', 0.13, 620, 0.012);
       playTone(2500, 0.55, 'sine', 0.06, 1300, 0.025);
+    },
+    siren: () => {
+      for (let i = 0; i < 4; i++) {
+        playTone(620, 0.5, 'sawtooth', 0.1, 1080, i * 0.5);
+        playTone(1080, 0.5, 'sawtooth', 0.1, 620, i * 0.5 + 0.25);
+      }
     },
     lane: () => playTone(380, 0.07, 'sine', 0.13, 520),
     speedUp: () => {
@@ -3390,6 +3437,9 @@
   let lastFootstep = 0, landSquash = 0, jumpStretch = 0, turnImpulse = 0;
   let copX = 0, copZ = 3.6, copY = 0, copDuckT = 0;
   let copMode = 'chase';
+  let copIntroT = 0, copAppearT = 1, copFollowT = 0, copStayT = 0;
+  let camSurfaceY = 0;
+  let gameMode = 'normal';
   let cleanRunTimer = 0;
   let stunT = 0;
   let lastFrameLane = 1;
@@ -5177,6 +5227,32 @@
     });
   });
 
+  // Tela cheia (Chrome/Android e desktop; iPhone não permite tela cheia de páginas)
+  const fullscreenBtn = document.getElementById('fullscreenBtn');
+  function isFullscreenOn() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+  function syncFullscreenIcon() {
+    fullscreenBtn.textContent = isFullscreenOn() ? '🗗' : '⛶';
+    fullscreenBtn.title = isFullscreenOn() ? 'Sair da tela cheia' : 'Tela cheia';
+  }
+  fullscreenBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    initAudio();
+    const el = document.documentElement;
+    try {
+      if (!isFullscreenOn()) {
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) req.call(el);
+      } else {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) exit.call(document);
+      }
+    } catch (_) { /* navegador sem suporte */ }
+  });
+  document.addEventListener('fullscreenchange', syncFullscreenIcon);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenIcon);
+
   // ===== RANKING ONLINE (Firebase Realtime Database) =====
   // Troque pela URL do seu banco (ex.: https://meu-projeto-default-rtdb.firebaseio.com). Vazio = ranking desligado.
   const RANKING_DB_URL = 'https://fire-dast-default-rtdb.firebaseio.com';
@@ -5191,12 +5267,17 @@
     return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
   }
 
+  // Ranking por modo: normal usa "ranking", No Coin usa "ranking_nocoin"
+  function rankingPath(mode) {
+    return mode === 'nocoin' ? 'ranking_nocoin' : 'ranking';
+  }
+
   // Salva o melhor tempo da conta (um registro por ID, só sobe se for maior)
   async function submitRanking(seconds) {
     if (!RANKING_DB_URL || !currentUser) return;
     const acc = getCurrentAccount();
     if (!acc || !acc.uid) return;
-    const url = `${RANKING_DB_URL}/ranking/${acc.uid}.json`;
+    const url = `${RANKING_DB_URL}/${rankingPath(gameMode)}/${acc.uid}.json`;
     try {
       const cur = await (await fetch(url)).json();
       if (cur && typeof cur.seconds === 'number' && cur.seconds >= seconds) return;
@@ -5208,19 +5289,27 @@
     } catch (_) { /* sem conexão: o recorde local continua salvo */ }
   }
 
+  let rankingViewMode = 'normal';
+  function setRankingTab(mode) {
+    rankingViewMode = mode;
+    document.getElementById('rankNormalTab').classList.toggle('active', mode === 'normal');
+    document.getElementById('rankNoCoinTab').classList.toggle('active', mode === 'nocoin');
+  }
+
   async function openRanking() {
     settingsModal.classList.add('hidden');
     profileModal.classList.add('hidden');
     vaultModal.classList.add('hidden');
     shopModal.classList.add('hidden');
     rankingModal.classList.remove('hidden');
+    setRankingTab(rankingViewMode);
     if (!RANKING_DB_URL) {
       rankingList.innerHTML = '<div class="profile-shop-empty">Ranking online ainda não configurado.</div>';
       return;
     }
     rankingList.innerHTML = '<div class="profile-shop-empty">Carregando...</div>';
     try {
-      const res = await fetch(`${RANKING_DB_URL}/ranking.json?orderBy="seconds"&limitToLast=10`);
+      const res = await fetch(`${RANKING_DB_URL}/${rankingPath(rankingViewMode)}.json?orderBy="seconds"&limitToLast=10`);
       const data = await res.json();
       if (!res.ok || (data && typeof data === 'object' && data.error)) {
         throw new Error(data && data.error ? data.error : 'HTTP ' + res.status);
@@ -5247,6 +5336,12 @@
     initAudio();
     sfx.lane();
     openRanking();
+  });
+  document.getElementById('rankNormalTab').addEventListener('click', (e) => {
+    e.stopPropagation(); initAudio(); setRankingTab('normal'); openRanking();
+  });
+  document.getElementById('rankNoCoinTab').addEventListener('click', (e) => {
+    e.stopPropagation(); initAudio(); setRankingTab('nocoin'); openRanking();
   });
   const closeRanking = (e) => {
     if (e) e.stopPropagation();
@@ -5467,17 +5562,28 @@
     const s = Math.sin(copPhase);
     const c = Math.cos(copPhase);
     const duckOffset = copDuckT > 0 ? -0.48 : 0;
-    copBody.rotation.x = lerpAngle(copBody.rotation.x, copDuckT > 0 ? 0.65 : (copMode === 'away' ? 0.08 : 0.18), blend);
-    copBody.rotation.y = lerpAngle(copBody.rotation.y, Math.PI + s * 0.1, blend);
-    copBody.position.y = 1.05 + duckOffset + Math.abs(c) * (copMode === 'away' ? 0.07 : 0.1);
-    CJ.hipL.rotation.x = lerpAngle(CJ.hipL.rotation.x, s * 0.9, blend);
-    CJ.hipR.rotation.x = lerpAngle(CJ.hipR.rotation.x, -s * 0.9, blend);
-    CJ.kneeL.rotation.x = lerpAngle(CJ.kneeL.rotation.x, Math.max(0, -s * 1.05) + 0.14, blend);
-    CJ.kneeR.rotation.x = lerpAngle(CJ.kneeR.rotation.x, Math.max(0, s * 1.05) + 0.14, blend);
-    CJ.shL.rotation.x = lerpAngle(CJ.shL.rotation.x, -s * 0.85, blend);
-    CJ.shR.rotation.x = lerpAngle(CJ.shR.rotation.x, s * 0.78 - 0.25, blend);
-    CJ.elL.rotation.x = lerpAngle(CJ.elL.rotation.x, -0.88, blend);
-    CJ.elR.rotation.x = lerpAngle(CJ.elR.rotation.x, -0.95, blend);
+    const away = copMode === 'away';
+    const lean = copDuckT > 0 ? 0.65 : (away ? 0.1 : 0.24);
+    copBody.rotation.x = lerpAngle(copBody.rotation.x, lean + Math.cos(copPhase * 2) * 0.03, blend);
+    copBody.rotation.y = lerpAngle(copBody.rotation.y, Math.PI + s * 0.08, blend);
+    copBody.rotation.z = lerpAngle(copBody.rotation.z, s * 0.04, blend);
+    copBody.position.y = 1.05 + duckOffset + Math.abs(c) * (away ? 0.07 : 0.14);
+    // Pernas: a da frente estica, a de trás dobra no recuo
+    const front = s, back = -s;
+    CJ.hipL.rotation.x = lerpAngle(CJ.hipL.rotation.x, front * 0.95, blend);
+    CJ.hipR.rotation.x = lerpAngle(CJ.hipR.rotation.x, back * 0.95, blend);
+    CJ.kneeL.rotation.x = lerpAngle(CJ.kneeL.rotation.x, 0.18 + Math.max(0, back) * 1.25, blend);
+    CJ.kneeR.rotation.x = lerpAngle(CJ.kneeR.rotation.x, 0.18 + Math.max(0, front) * 1.25, blend);
+    // Braços em oposição às pernas, com cotovelos dobrados
+    CJ.shL.rotation.x = lerpAngle(CJ.shL.rotation.x, back * 0.95 - 0.1, blend);
+    CJ.shR.rotation.x = lerpAngle(CJ.shR.rotation.x, front * 0.95 - 0.35, blend);
+    CJ.elL.rotation.x = lerpAngle(CJ.elL.rotation.x, -1.25 + Math.max(0, back) * 0.25, blend);
+    CJ.elR.rotation.x = lerpAngle(CJ.elR.rotation.x, -1.35 + Math.max(0, front) * 0.25, blend);
+    // Tronco gira e cabeça balança
+    CJ.waist.rotation.y = lerpAngle(CJ.waist.rotation.y, -s * 0.18, blend);
+    CJ.waist.rotation.z = lerpAngle(CJ.waist.rotation.z, s * 0.05, blend);
+    CJ.neck.rotation.x = lerpAngle(CJ.neck.rotation.x, -0.12 + Math.abs(s) * 0.05, blend);
+    CJ.neck.rotation.y = lerpAngle(CJ.neck.rotation.y, s * 0.08, blend);
   }
 
   // =========================================================
@@ -5490,6 +5596,26 @@
     star.visible = false;
     playerRoot.add(star);
     dizzyStars.push(star);
+  }
+
+  // Altura do teto/rampa logo abaixo de (x, z), mesmo com o personagem pulando por cima
+  function surfaceAt(x, z) {
+    let h = 0;
+    for (const e of entities) {
+      if (e.type !== 'bus') continue;
+      if (Math.abs(x - LANE_X[e.lane]) >= 0.9) continue;
+      const rel = z - e.z;
+      if (!e.isRamp) {
+        if (Math.abs(rel) <= 3.0) h = Math.max(h, BUS_ROOF_Y);
+      } else if (rel >= -8.0 && rel <= 8.0) {
+        h = Math.max(h, 4.55);
+      } else if (rel > 8.0 && rel <= 16.0) {
+        h = Math.max(h, (1 - (rel - 8.0) / 8.0) * 4.55);
+      } else if (rel < -8.0 && rel >= -16.0) {
+        h = Math.max(h, (1 - (-8.0 - rel) / 8.0) * 4.55);
+      }
+    }
+    return h;
   }
 
   // Colisão com trem. Bater de frente (já estava na faixa quando o trem chegou) mata na hora.
@@ -5564,6 +5690,13 @@
       groundY = 0;
       for (let i = 0; i < entities.length; i++) {
         const e = entities[i];
+        // Placa grande (bloco): o topo é uma superfície; dá para pousar vindo de cima e ficar em cima
+        if (e.type === 'block') {
+          if (Math.abs(playerX - LANE_X[e.lane]) < 0.85 && Math.abs(-e.z) <= 1.0 && playerY >= 2.9) {
+            groundY = Math.max(groundY, 3.5);
+          }
+          continue;
+        }
         // Trem normal: só dá para pousar no teto vindo de cima (não há como subir pela lateral)
         if (e.type === 'bus' && !e.isRamp && Math.abs(-e.z) <= 3.0 && Math.abs(playerX - LANE_X[e.lane]) < 1.15 && playerY >= BUS_ROOF_Y - 0.6) {
           groundY = Math.max(groundY, BUS_ROOF_Y);
@@ -5638,18 +5771,37 @@
       const shScale = Math.max(0.45, 1 - playerY * 0.12);
       shadow.scale.set(shScale * 0.85, shScale * 0.55, 1);
 
-      if (cleanRunTimer > 2.5) copMode = 'away';
+      const playerOnTop = groundY > 0.5;
+      if (copIntroT > 0) {
+        copIntroT -= dt;
+        if (copIntroT <= 0) {
+          copRoot.visible = true;
+          copAppearT = 0;
+          copFollowT = 2.5;
+          sfx.siren();
+          showToast('🚨 POLICIAL!', 1600);
+        }
+      }
+      if (copFollowT > 0) copFollowT -= dt;
+      if (copAppearT < 1) {
+        copAppearT = Math.min(1, copAppearT + dt / 0.6);
+        copRoot.scale.setScalar(Math.max(0.05, 1 - Math.pow(1 - copAppearT, 3)));
+      }
+      if (copStayT > 0) {
+        copStayT -= dt;
+        if (copStayT <= 0) copMode = 'away';
+      }
       if (copMode === 'away') {
         copZ += dt * 4.5;
         if (copZ > 10.5) copRoot.visible = false;
-      } else {
+      } else if (copIntroT <= 0) {
         copRoot.visible = true;
-        copZ += (3.6 - copZ) * Math.min(1, dt * 3.0);
+        copZ += ((playerOnTop ? 1.2 : 3.6) - copZ) * Math.min(1, dt * 3.0);
       }
 
       if (copDuckT > 0) copDuckT = Math.max(0, copDuckT - dt);
       let copTargetX = playerX;
-      if (copRoot.visible) {
+      if (copRoot.visible && !playerOnTop) {
         let copBusBlocked = false;
         let blockedLane = -1;
         for (let i = 0; i < entities.length; i++) {
@@ -5676,7 +5828,12 @@
         copX = playerX;
         copZ += (1.8 - copZ) * Math.min(1, dt * 6);
       }
-      copY = playerY * 0.35;
+      // Durante a aparição o policial acompanha pulos e subidas do jogador; depois fica mais baixo
+      // Enquanto o policial está na perseguição ele acompanha a altura do jogador (sobe no trem junto)
+      const copSurfaceY = copMode === 'chase' ? surfaceAt(copX, copZ) : 0;
+      const copAir = Math.max(0, playerY - groundY);
+      const copTargetY = copMode === 'chase' ? copSurfaceY + copAir : 0;
+      copY += (copTargetY - copY) * Math.min(1, dt * 12);
       copRoot.position.set(copX, copY, copZ);
       copRoot.rotation.z = -(copTargetX - copX) * 0.08;
       copShadow.position.y = -copY + 0.02;
@@ -5738,6 +5895,7 @@
         if (e.type === 'bus' && !sameLane) e.bumpHold = false;
         if (sameLane) {
           if (e.type === 'coin' && e.z > -1.0 && e.z < 1.0 && Math.abs(playerY + 0.88 - e.mesh.position.y) < 1.75) {
+            if (gameMode === 'nocoin') { endGame(); return; }
             coins += 1;
             sfx.coin();
             document.getElementById('coins').textContent = coins;
@@ -5746,7 +5904,7 @@
             continue;
           } else if (e.type === 'barrier' && e.z > -0.52 && e.z < 0.52 && playerY < 1.2) {
             endGame(); return;
-          } else if (e.type === 'block' && e.z > -0.52 && e.z < 0.52 && slideT <= 0) {
+          } else if (e.type === 'block' && e.z > -0.52 && e.z < 0.52 && slideT <= 0 && playerY < 3.1) {
             endGame(); return;
           } else if (e.type === 'bus' && !e.isRamp && e.z > -2.85 && e.z < 2.85 && playerY < BUS_ROOF_Y - 0.45) {
             if (trainHit(e)) { endGame(); return; }
@@ -5776,10 +5934,13 @@
 
       lastFrameLane = laneIdx;
       document.getElementById('dist').textContent = Math.floor(score);
-      const desiredCam = new T.Vector3(playerX * 0.45, 4.5 + playerY * 0.35, 9.6);
+      // A câmera só muda de altura quando o personagem pousa; no ar ela mantém a altura da última superfície
+      if (playerY <= groundY + 0.15) camSurfaceY = groundY;
+      const surfaceY = camSurfaceY;
+      const desiredCam = new T.Vector3(playerX * 0.45, 4.5 + surfaceY * 0.8, 9.6);
       camera.position.lerp(desiredCam, Math.min(1, dt * 6));
       if (stunT > 0) camera.position.x += Math.sin(nowSec * 11) * 0.12 * (stunT / 4);
-      camera.lookAt(playerX * 0.3, 1.5 + playerY * 0.25, -5.0);
+      camera.lookAt(playerX * 0.3, 1.5 + surfaceY * 0.6, -5.0);
     } else if (state === 'gameover') {
       copRoot.visible = true;
       copDuckT = 0;
@@ -5855,7 +6016,13 @@
     playerRoot.rotation.z = 0;
     copMode = 'chase';
     copX = 0; copZ = 3.6; copY = 0;
+    copRoot.visible = false;
+    copRoot.scale.setScalar(1);
+    copIntroT = 0; copAppearT = 1; copFollowT = 2.5; copStayT = 6;
+    camSurfaceY = 0;
     copRoot.visible = true;
+    sfx.siren();
+    showToast('🚨 POLICIAL!', 1600);
     copRoot.position.set(0, 0, 3.6);
     copRoot.rotation.z = 0;
 
@@ -5950,6 +6117,18 @@
     e.stopPropagation();
     if (!currentUser) { openAuthModal(); return; }
     startGame();
+  });
+
+  function setGameMode(mode) {
+    gameMode = mode;
+    document.getElementById('modeNormalBtn').classList.toggle('active', mode === 'normal');
+    document.getElementById('modeNoCoinBtn').classList.toggle('active', mode === 'nocoin');
+  }
+  document.getElementById('modeNormalBtn').addEventListener('click', (e) => {
+    e.stopPropagation(); initAudio(); sfx.lane(); setGameMode('normal');
+  });
+  document.getElementById('modeNoCoinBtn').addEventListener('click', (e) => {
+    e.stopPropagation(); initAudio(); sfx.lane(); setGameMode('nocoin');
   });
 
   lobbyOverlay.addEventListener('click', () => {
