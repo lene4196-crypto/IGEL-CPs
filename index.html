@@ -225,6 +225,20 @@
   .ranking-row.me { border-color: #fde047; }
   .ranking-pos { width: 28px; color: #fde047; }
   .ranking-nick { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ranking-avatar {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #161616;
+    border-radius: 50%;
+    background: #334155 center / cover no-repeat;
+    font-size: 14px;
+  }
+  .ranking-row { background-size: cover; background-position: center; cursor: pointer; }
+  .ranking-row .verified-badge { width: 16px; height: 16px; }
   .ranking-time { font-variant-numeric: tabular-nums; }
   .mode-row {
     display: flex;
@@ -1318,7 +1332,7 @@
       </div>
       <div>
         <div class="settings-stat-label">Recorde</div>
-        <div class="settings-stat-value">🏆 <span id="profileBest">0</span>m</div>
+        <div class="settings-stat-value">🏆 <span id="profileBest">0</span><span id="profileBestUnit">m</span></div>
       </div>
     </div>
     <div class="settings-stats" style="grid-template-columns:1fr">
@@ -1366,7 +1380,7 @@
 </div>
 
 <!-- Input oculto para importar arquivo .json de conta -->
-<input type="file" id="importFileInput" accept=".json,application/json" style="display:none">
+<input type="file" id="importFileInput" accept=".zip,.json,application/zip,application/json" style="display:none">
 
 <!-- Modal do Cofre -->
 <div id="vaultModal" class="hidden">
@@ -2625,11 +2639,48 @@
   bridge.position.set(0, 0.46, 0.32);
   maskGroup.add(bridge);
 
+  // Máscara Carmesim: faixa de tecido vermelho-escuro cobrindo os olhos, tecido drapeado e cristal verde
+  const carmesimGroup = new T.Group();
+  carmesimGroup.visible = false;
+  J.neck.add(carmesimGroup);
+  const matCarmBand = new T.MeshToonMaterial({ color: 0x2a0508, gradientMap: degraus });
+  const matCarmCloth = new T.MeshToonMaterial({ color: 0x6e0d1a, gradientMap: degraus });
+  const matFitaPreta = new T.MeshToonMaterial({ color: 0x000000, gradientMap: degraus });
+  const matCarmCrystal = new T.MeshToonMaterial({ color: 0x2ee86b, emissive: 0x0b5a25, gradientMap: degraus });
+
+  // Medidas da cabeça: caixa de 0.62 x 0.6 x 0.56 centrada em y 0.4 (frente z 0.28, laterais x ±0.31, costas z -0.28)
+  // Cada faixa é um anel reto de 4 peças que dá a volta completa na cabeça, sem curvas
+  function makeStraightRing(yc, h, mat = matCarmBand) {
+    const hw = 0.35, hd = 0.33, t = 0.06;
+    [[0, 0.3, hw * 2, t], [0, -0.3, hw * 2, t]].forEach(([x, z, w]) => {
+      const b = new T.Mesh(new T.BoxGeometry(w, h, t), mat);
+      b.position.set(x, yc, z);
+      carmesimGroup.add(b);
+    });
+    [-1, 1].forEach(sd => {
+      const b = new T.Mesh(new T.BoxGeometry(t, h, hd * 2), mat);
+      b.position.set(sd * 0.33, yc, 0);
+      carmesimGroup.add(b);
+    });
+  }
+  // Faixa de baixo, dando a volta na cabeça
+  makeStraightRing(0.22, 0.22);
+  // Fita fina sobre os olhos, também dando a volta na cabeça
+  makeStraightRing(0.45, 0.17, matFitaPreta);
+
+  // Cristal verde preso na faixa da frente, abaixo dos olhos
+  const carmShard = new T.Mesh(new T.ConeGeometry(0.045, 0.24, 4), matCarmCrystal);
+  carmShard.position.set(0.16, 0.12, 0.36);
+  carmShard.rotation.z = 0.7;
+  carmesimGroup.add(carmShard);
+
   function applyEquippedMask(maskId) {
-    const on = maskId === 'barbinha_velho';
-    maskGroup.visible = on;
-    mouth.visible = !on;
-    eyeMeshes.forEach(e => { e.visible = !on; });
+    const barb = maskId === 'barbinha_velho';
+    const carm = maskId === 'mascara_carmesim';
+    maskGroup.visible = barb;
+    carmesimGroup.visible = carm;
+    mouth.visible = !(barb || carm);
+    eyeMeshes.forEach(e => { e.visible = !(barb || carm); });
   }
 
 
@@ -2639,6 +2690,7 @@
   let fistGlows = [];
   let fistSparks = [];
   let fireTrailOn = false;
+  let dragonTrailOn = false;
   function buildFireFist(group) {
     const texFist = texturaCanvas(g => {
       const grad = g.createLinearGradient(0, 0, 0, 256);
@@ -2730,12 +2782,588 @@
     }
   }
 
+  // Punho Dracônico: modelo novo (aura azul-ouro com garras de cristal), reduzido ao tamanho da mão
+  const dragonFx = [];
+  const DRAGON_FIST_SCALE = 0.2;
+  function buildDragonFistModel(group) {
+    const root = new T.Group();
+    group.add(root);
+
+    const vfxGroup = new T.Group();
+    root.add(vfxGroup);
+
+    // ------------------------------------------------------------------------
+    // 1. UTILITÁRIOS DE TEXTURA PROCEDURAL (CanvasTexture)
+    // ------------------------------------------------------------------------
+    function createGlowSpriteTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0.0, 'rgba(255, 255, 255, 1)');
+      g.addColorStop(0.24, 'rgba(255, 232, 160, 0.92)');
+      g.addColorStop(0.55, 'rgba(26, 117, 255, 0.45)');
+      g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      return new T.CanvasTexture(c);
+    }
+
+    function createStarFlareTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const cx = 64, cy = 64;
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 56);
+      g.addColorStop(0.0, 'rgba(255, 255, 255, 1)');
+      g.addColorStop(0.2, 'rgba(230, 247, 255, 0.92)');
+      g.addColorStop(0.45, 'rgba(0, 229, 255, 0.35)');
+      g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        const lg = ctx.createLinearGradient(0, -60, 0, 0);
+        lg.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+        lg.addColorStop(0.7, 'rgba(230, 247, 255, 0.85)');
+        lg.addColorStop(1.0, 'rgba(255, 255, 255, 1)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.moveTo(0, -60);
+        ctx.lineTo(3.5, 0);
+        ctx.lineTo(-3.5, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      return new T.CanvasTexture(c);
+    }
+
+    function createRuneRingTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      const cx = 128, cy = 128;
+      ctx.clearRect(0, 0, 256, 256);
+
+      ctx.strokeStyle = 'rgba(255, 229, 127, 0.9)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 108, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 92, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ang);
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 215, 0, 0.9)' : 'rgba(230, 247, 255, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, -108);
+        ctx.lineTo(0, i % 3 === 0 ? -80 : -92);
+        ctx.stroke();
+        if (i % 3 === 0) {
+          ctx.beginPath();
+          ctx.moveTo(-6, -96);
+          ctx.lineTo(6, -90);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      return new T.CanvasTexture(c);
+    }
+
+    function createPlasmaRibbonTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 64);
+
+      const vg = ctx.createLinearGradient(0, 0, 0, 64);
+      vg.addColorStop(0.00, 'rgba(0, 85, 255, 0)');
+      vg.addColorStop(0.18, 'rgba(0, 140, 255, 0.55)');
+      vg.addColorStop(0.36, 'rgba(0, 229, 255, 0.92)');
+      vg.addColorStop(0.46, 'rgba(255, 215, 0, 0.98)');
+      vg.addColorStop(0.50, 'rgba(255, 255, 255, 1.0)');
+      vg.addColorStop(0.54, 'rgba(255, 215, 0, 0.98)');
+      vg.addColorStop(0.64, 'rgba(0, 229, 255, 0.92)');
+      vg.addColorStop(0.82, 'rgba(0, 85, 255, 0.55)');
+      vg.addColorStop(1.00, 'rgba(0, 85, 255, 0)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, 512, 64);
+
+      ctx.globalCompositeOperation = 'source-atop';
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 235, 140, 0.35)' : 'rgba(255, 255, 255, 0.28)';
+        const x = (i / 6) * 512;
+        ctx.beginPath();
+        ctx.ellipse(x + 40, 32, 60, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.globalCompositeOperation = 'destination-in';
+      const hg = ctx.createLinearGradient(0, 0, 512, 0);
+      hg.addColorStop(0.00, 'rgba(0,0,0,0.06)');
+      hg.addColorStop(0.18, 'rgba(0,0,0,1.0)');
+      hg.addColorStop(0.50, 'rgba(0,0,0,0.95)');
+      hg.addColorStop(0.82, 'rgba(0,0,0,1.0)');
+      hg.addColorStop(1.00, 'rgba(0,0,0,0.06)');
+      ctx.fillStyle = hg;
+      ctx.fillRect(0, 0, 512, 64);
+
+      const tex = new T.CanvasTexture(c);
+      tex.wrapS = T.RepeatWrapping;
+      tex.wrapT = T.ClampToEdgeWrapping;
+      return tex;
+    }
+
+    function createNebulaTexture(innerColor, midColor) {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(128, 128, 12, 128, 128, 124);
+      g.addColorStop(0.0, innerColor);
+      g.addColorStop(0.42, midColor);
+      g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 256);
+      return new T.CanvasTexture(c);
+    }
+
+    const glowTex = createGlowSpriteTexture();
+    const starTex = createStarFlareTexture();
+    const runeTex = createRuneRingTexture();
+    const plasmaTex = createPlasmaRibbonTexture();
+    const nebulaBlueTex = createNebulaTexture('rgba(0, 229, 255, 0.34)', 'rgba(0, 85, 255, 0.18)');
+    const nebulaGoldTex = createNebulaTexture('rgba(255, 215, 0, 0.30)', 'rgba(255, 183, 0, 0.12)');
+
+    // ------------------------------------------------------------------------
+    // 2. GUIA DO PUNHO (WIREFRAME OPCIONAL — DESLIGADO POR PADRÃO)
+    // ------------------------------------------------------------------------
+    const guideGroup = new T.Group();
+    guideGroup.visible = false;
+    const guideMat = new T.MeshBasicMaterial({
+      color: 0x00e5ff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.25
+    });
+    const palmGuide = new T.Mesh(new T.BoxGeometry(1.4, 0.65, 1.45), guideMat);
+    palmGuide.position.set(0, 0, -0.2);
+    guideGroup.add(palmGuide);
+    const wristGuide = new T.Mesh(new T.CylinderGeometry(0.58, 0.68, 1.6, 10, 1, true), guideMat);
+    wristGuide.rotation.x = Math.PI / 2;
+    wristGuide.position.set(0, 0, -1.65);
+    guideGroup.add(wristGuide);
+    root.add(guideGroup);
+
+    // ------------------------------------------------------------------------
+    // 4. ESPIRAIS DE PLASMA DUPLA-HÉLICE (UV ANIMADO & FLUIDO)
+    // ------------------------------------------------------------------------
+    const spirals = [];
+    for (let i = 0; i < 6; i++) {
+      const pts = [];
+      const turns = 1.9 + (i % 2) * 0.45;
+      const startPhase = (i / 6) * Math.PI * 2;
+      const baseR = 1.02 + (i % 3) * 0.24;
+      const isGold = i % 2 === 1;
+      for (let s = 0; s <= 56; s++) {
+        const t = s / 56;
+        const ang = startPhase + t * Math.PI * 2 * turns;
+        const wave = Math.sin(t * Math.PI * 6 + i) * 0.1;
+        const r = baseR * (1.16 - t * 0.28) + wave;
+        const z = -2.55 + t * 4.55;
+        pts.push(new T.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, z));
+      }
+      const curve = new T.CatmullRomCurve3(pts);
+      const tubeGeo = new T.TubeGeometry(curve, 80, isGold ? 0.052 : 0.068, 8, false);
+      const tex = plasmaTex.clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(isGold ? 2.2 : 1.6, 1);
+
+      const mat = new T.MeshBasicMaterial({
+        map: tex,
+        color: isGold ? 0xffd700 : 0x00e5ff,
+        transparent: true,
+        opacity: 0.9,
+        blending: T.AdditiveBlending,
+        side: T.DoubleSide,
+        depthWrite: false
+      });
+      const mesh = new T.Mesh(tubeGeo, mat);
+      mesh.userData = {
+        speed: (isGold ? -1 : 1) * (1.35 + i * 0.18),
+        uvSpeed: (isGold ? -1 : 1) * (1.8 + (i % 3) * 0.4),
+        baseOpacity: 0.88,
+        tex: tex
+      };
+      vfxGroup.add(mesh);
+      spirals.push(mesh);
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. ANÉIS RÚNICOS NO PULSO & ANÉIS CELESTIAIS ORBITAIS
+    // ------------------------------------------------------------------------
+    const runeRings = [];
+    const ringDefs = [
+      { z: -0.65, size: 2.55, speed: 1.0, color: 0xffd700 },
+      { z: -1.35, size: 3.05, speed: -0.8, color: 0x00e5ff },
+      { z: -2.05, size: 2.45, speed: 1.4, color: 0xffe57f }
+    ];
+    ringDefs.forEach((def) => {
+      const mat = new T.MeshBasicMaterial({
+        map: runeTex,
+        color: def.color,
+        transparent: true,
+        opacity: 0.65,
+        blending: T.AdditiveBlending,
+        side: T.DoubleSide,
+        depthWrite: false
+      });
+      const disc = new T.Mesh(new T.PlaneGeometry(def.size, def.size), mat);
+      disc.position.set(0, 0, def.z);
+      disc.userData = { speed: def.speed, baseOpacity: 0.65 };
+      vfxGroup.add(disc);
+      runeRings.push(disc);
+    });
+
+    const orbitalGroups = [];
+    const orbitDefs = [
+      { r: 2.35, tiltX: 0.85, tiltY: 0.35, speed: 0.72, color: 0xffd700, nodes: 3 },
+      { r: 2.85, tiltX: -0.65, tiltY: 0.95, speed: -0.56, color: 0x00e5ff, nodes: 2 }
+    ];
+    orbitDefs.forEach((od) => {
+      const og = new T.Group();
+      og.rotation.set(od.tiltX, od.tiltY, 0);
+      const torus = new T.Mesh(
+        new T.TorusGeometry(od.r, 0.015, 8, 96),
+        new T.MeshBasicMaterial({
+          color: od.color,
+          transparent: true,
+          opacity: 0.48,
+          blending: T.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      og.add(torus);
+      for (let n = 0; n < od.nodes; n++) {
+        const ang = (n / od.nodes) * Math.PI * 2;
+        const node = new T.Sprite(new T.SpriteMaterial({
+          map: starTex,
+          color: n % 2 === 0 ? 0xffd700 : 0xffffff,
+          transparent: true,
+          opacity: 0.95,
+          blending: T.AdditiveBlending,
+          depthWrite: false
+        }));
+        node.position.set(Math.cos(ang) * od.r, Math.sin(ang) * od.r, 0);
+        node.scale.set(0.55, 0.55, 0.55);
+        og.add(node);
+      }
+      og.userData = { speed: od.speed };
+      vfxGroup.add(og);
+      orbitalGroups.push(og);
+    });
+
+    // Nebulosas cósmicas atrás do punho
+    const haloSprite = new T.Sprite(new T.SpriteMaterial({
+      map: nebulaBlueTex,
+      transparent: true,
+      opacity: 0.65,
+      blending: T.AdditiveBlending,
+      depthWrite: false
+    }));
+    haloSprite.position.set(0, 0, -2.5);
+    haloSprite.scale.set(7.5, 7.5, 1);
+    vfxGroup.add(haloSprite);
+
+    const goldNebulaSprite = new T.Sprite(new T.SpriteMaterial({
+      map: nebulaGoldTex,
+      transparent: true,
+      opacity: 0.58,
+      blending: T.AdditiveBlending,
+      depthWrite: false
+    }));
+    goldNebulaSprite.position.set(0.2, 0.15, -2.1);
+    goldNebulaSprite.scale.set(5.4, 5.4, 1);
+    vfxGroup.add(goldNebulaSprite);
+
+    // ------------------------------------------------------------------------
+    // 6. FLARES ESTRELA AZUL-BRANCO & OURO NO PULSO E ANTEBRAÇO
+    // ------------------------------------------------------------------------
+    const starFlares = [];
+    const flarePositions = [
+      { x: -1.15, y: 0.55, z: -0.65, scale: 1.5 },
+      { x:  1.15, y: 0.55, z: -0.65, scale: 1.5 },
+      { x:  0.00, y: 1.05, z: -1.15, scale: 1.3 },
+      { x: -0.95, y: -0.45, z: -1.55, scale: 1.2 },
+      { x:  0.95, y: -0.45, z: -1.55, scale: 1.2 }
+    ];
+    flarePositions.forEach((fp, i) => {
+      const mat = new T.SpriteMaterial({
+        map: starTex,
+        color: i % 3 === 0 ? 0xffd700 : (i % 2 === 0 ? 0xffffff : 0x80d8ff),
+        transparent: true,
+        opacity: 0.9,
+        blending: T.AdditiveBlending,
+        depthWrite: false
+      });
+      const sprite = new T.Sprite(mat);
+      sprite.position.set(fp.x, fp.y, fp.z);
+      sprite.scale.set(fp.scale, fp.scale, fp.scale);
+      sprite.userData = {
+        baseScale: fp.scale,
+        phase: i * 1.35,
+        baseY: fp.y
+      };
+      vfxGroup.add(sprite);
+      starFlares.push(sprite);
+    });
+
+    // ------------------------------------------------------------------------
+    // 7. PARTÍCULAS ASCENDENTES (AZUL ELÉTRICO, BRANCO E OURO)
+    // ------------------------------------------------------------------------
+    const MAX_PARTICLES = 360;
+    const pPos = new Float32Array(MAX_PARTICLES * 3);
+    const pCol = new Float32Array(MAX_PARTICLES * 3);
+    const pVel = [];
+    const colorPalette = [
+      new T.Color(0xffffff),
+      new T.Color(0xffd700),
+      new T.Color(0xffb700),
+      new T.Color(0xffe57f),
+      new T.Color(0x00e5ff),
+      new T.Color(0x1a75ff)
+    ];
+
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 0.78 + Math.random() * 1.8;
+      pPos[i * 3] = Math.cos(ang) * rad;
+      pPos[i * 3 + 1] = (Math.random() - 0.5) * 2.6;
+      pPos[i * 3 + 2] = -2.4 + Math.random() * 4.6;
+
+      const c = colorPalette[Math.floor(Math.random() * colorPalette.length)];
+      pCol[i * 3] = c.r;
+      pCol[i * 3 + 1] = c.g;
+      pCol[i * 3 + 2] = c.b;
+
+      pVel.push({
+        speedY: 0.75 + Math.random() * 1.65,
+        driftZ: (Math.random() - 0.48) * 0.75,
+        orbit: (Math.random() - 0.5) * 1.5,
+        ang: ang,
+        rad: rad
+      });
+    }
+
+    const particleGeo = new T.BufferGeometry();
+    particleGeo.setAttribute('position', new T.BufferAttribute(pPos, 3));
+    particleGeo.setAttribute('color', new T.BufferAttribute(pCol, 3));
+
+    const particleMat = new T.PointsMaterial({
+      size: 0.19,
+      map: glowTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      blending: T.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const auraParticles = new T.Points(particleGeo, particleMat);
+    vfxGroup.add(auraParticles);
+
+    // ------------------------------------------------------------------------
+    // ------------------------------------------------------------------------
+
+
+    // ------------------------------------------------------------------------
+    // 9. SOCO / ATAQUE & ONDAS DE CHOQUE
+    // ------------------------------------------------------------------------
+    const shockwaves = [];
+    let punchTime = 0;
+    let isPunching = false;
+
+    function triggerPunch() {
+      isPunching = true;
+      punchTime = 0;
+      const swMat = new T.MeshBasicMaterial({
+        color: 0xe6f7ff,
+        transparent: true,
+        opacity: 0.95,
+        blending: T.AdditiveBlending,
+        side: T.DoubleSide,
+        depthWrite: false
+      });
+      const sw = new T.Mesh(new T.RingGeometry(0.45, 0.85, 36), swMat);
+      sw.position.set(0, 0, 2.0);
+      sw.userData = { age: 0, maxAge: 0.56 };
+      vfxGroup.add(sw);
+      shockwaves.push(sw);
+
+      const sw2Mat = new T.MeshBasicMaterial({
+        color: 0xffd700,
+        transparent: true,
+        opacity: 0.88,
+        blending: T.AdditiveBlending,
+        side: T.DoubleSide,
+        depthWrite: false
+      });
+      const sw2 = new T.Mesh(new T.RingGeometry(0.75, 1.25, 36), sw2Mat);
+      sw2.position.set(0, 0, 1.5);
+      sw2.userData = { age: 0, maxAge: 0.66 };
+      vfxGroup.add(sw2);
+      shockwaves.push(sw2);
+    }
+
+    function setGuideVisible(visible) {
+      guideGroup.visible = Boolean(visible);
+    }
+
+
+    function update(dt, elapsed, opts) {
+      const glow = (opts && opts.glow) || 1.0;
+      const speed = (opts && opts.speed) || 1.0;
+      const particleRatio = (opts && opts.particleRatio !== undefined) ? opts.particleRatio : 1.0;
+      // Escala do modelo dentro da mão: ajusta tamanho de pontos e intensidade das luzes
+      const worldScale = (opts && opts.worldScale) || 1.0;
+
+      // Modo Surtado (Overdrive) SEMPRE ATIVO permanentemente
+      const effMult = glow * 1.48;
+      const spdMult = speed * 1.75;
+
+      // Animação de avanço do soco
+      let punchOffset = 0;
+      if (isPunching) {
+        punchTime += dt;
+        if (punchTime < 0.14) {
+          punchOffset = Math.sin((punchTime / 0.14) * Math.PI * 0.5) * 2.4;
+        } else if (punchTime < 0.55) {
+          const t = (punchTime - 0.14) / 0.41;
+          punchOffset = (1 - t) * (1 - t) * 2.4;
+        } else {
+          isPunching = false;
+        }
+      }
+
+      root.position.y = Math.sin(elapsed * 2.8 * spdMult) * 0.11 + (Math.random() - 0.5) * 0.015;
+      root.position.x = (Math.random() - 0.5) * 0.012;
+      root.position.z = punchOffset;
+
+      // Espirais de plasma com UV animado
+      spirals.forEach((sp) => {
+        sp.rotation.z += dt * sp.userData.speed * spdMult * 0.55;
+        sp.userData.tex.offset.x -= dt * sp.userData.uvSpeed * spdMult * 0.55;
+        sp.material.opacity = Math.min(0.98, sp.userData.baseOpacity * effMult * (0.85 + 0.15 * Math.sin(elapsed * 5.5)));
+      });
+
+      // Anéis rúnicos girando no pulso
+      runeRings.forEach((ring) => {
+        ring.rotation.z += dt * ring.userData.speed * spdMult;
+        ring.material.opacity = Math.min(0.92, ring.userData.baseOpacity * effMult);
+      });
+
+      // Anéis celestiais orbitais
+      orbitalGroups.forEach((og) => {
+        og.rotation.z += dt * og.userData.speed * spdMult;
+      });
+
+      // Nebulosas pulsando
+      const nebPulse = 0.92 + 0.12 * Math.sin(elapsed * 2.4 * spdMult);
+      haloSprite.scale.set(7.5 * nebPulse, 7.5 * nebPulse, 1);
+      goldNebulaSprite.scale.set(5.4 * nebPulse, 5.4 * nebPulse, 1);
+
+      // Star flares pulsando no pulso
+      starFlares.forEach((sf) => {
+        const p = 0.85 + 0.28 * Math.sin(elapsed * 5.2 * spdMult + sf.userData.phase);
+        sf.scale.setScalar(sf.userData.baseScale * p);
+        sf.position.y = sf.userData.baseY + Math.sin(elapsed * 3.0 + sf.userData.phase) * 0.08;
+      });
+
+      // Partículas ascendentes
+      const activeCount = Math.max(20, Math.floor(MAX_PARTICLES * particleRatio));
+      particleGeo.setDrawRange(0, activeCount);
+      const posArr = particleGeo.attributes.position.array;
+      for (let i = 0; i < activeCount; i++) {
+        const v = pVel[i];
+        v.ang += dt * v.orbit * spdMult;
+        posArr[i * 3] = Math.cos(v.ang) * v.rad;
+        posArr[i * 3 + 1] += dt * v.speedY * spdMult;
+        posArr[i * 3 + 2] += dt * v.driftZ * spdMult;
+
+        if (posArr[i * 3 + 1] > 2.2 || posArr[i * 3 + 2] > 3.2 || posArr[i * 3 + 2] < -2.9) {
+          posArr[i * 3 + 1] = -1.6 - Math.random() * 0.8;
+          posArr[i * 3 + 2] = -2.2 + Math.random() * 4.2;
+          v.rad = 0.75 + Math.random() * 1.8;
+        }
+      }
+      particleGeo.attributes.position.needsUpdate = true;
+      particleMat.size = 0.17 * Math.min(1.45, Math.sqrt(effMult)) * worldScale;
+      particleMat.opacity = Math.min(1.0, 0.85 * effMult);
+
+      // Ondas de choque do soco
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.userData.age += dt;
+        const p = sw.userData.age / sw.userData.maxAge;
+        if (p >= 1) {
+          vfxGroup.remove(sw);
+          sw.geometry.dispose();
+          sw.material.dispose();
+          shockwaves.splice(i, 1);
+        } else {
+          sw.scale.setScalar(1 + p * 5.8);
+          sw.material.opacity = (1 - p) * 0.92;
+          sw.position.z += dt * 7.2;
+        }
+      }
+
+    }
+
+    return { update, triggerPunch, setGuideVisible };
+  }
+  function buildDragonFist(group) {
+    const holder = new T.Group();
+    holder.position.set(0, 0.06, 0);  // subido em relação ao pulso (eixo Y positivo = para cima na mão)
+    holder.scale.setScalar(DRAGON_FIST_SCALE);
+    // Gira o emblema para baixo: garras e espirais apontam para o chão
+    holder.rotation.set(Math.PI / 2, 0, 0);
+    group.add(holder);
+    const model = buildDragonFistModel(holder);
+    let lastT = null;
+    dragonFx.push(n => {
+      if (!group.visible) { lastT = null; return; }
+      const dt = lastT === null ? 0 : Math.min(n - lastT, 0.05);
+      lastT = n;
+      model.update(dt, n, { glow: 1.0, speed: 1.0, particleRatio: 1.0, worldScale: DRAGON_FIST_SCALE });
+    });
+  }
+
   function applyEquippedFist(fistId) {
-    const on = fistId === 'punho_ardente';
-    fireTrailOn = on;
+    const ardente = fistId === 'punho_ardente';
+    const dracon = fistId === 'punho_draconico';
+    fireTrailOn = ardente;
+    dragonTrailOn = dracon;
     fistRigs.forEach(r => {
-      r.fistGroup.visible = on;
-      r.defaults.forEach(c => { c.visible = !on; });
+      r.fistGroup.visible = ardente;
+      r.dragonGroup.visible = dracon;
+      r.defaults.forEach(c => { c.visible = !(ardente || dracon); });
     });
   }
 
@@ -2770,8 +3398,12 @@
     const fistGroup = new T.Group();
     fistGroup.visible = false;
     hand.add(fistGroup);
-    fistRigs.push({ defaults: hand.children.filter(c => c !== fistGroup), fistGroup });
+    const dragonGroup = new T.Group();
+    dragonGroup.visible = false;
+    hand.add(dragonGroup);
+    fistRigs.push({ defaults: hand.children.filter(c => c !== fistGroup && c !== dragonGroup), fistGroup, dragonGroup });
     buildFireFist(fistGroup);
+    buildDragonFist(dragonGroup);
     J['sh' + tag] = sh;
     J['el' + tag] = el;
   }
@@ -2898,11 +3530,9 @@
   // =========================================================
   // POLICIAL PERSEGUIDOR 3D
   // =========================================================
-  const matCopBlue = new T.MeshToonMaterial({ color: 0x1b4f8c, gradientMap: degraus });
-  const matCopDark = new T.MeshToonMaterial({ color: 0x122338, gradientMap: degraus });
-  const matBadge = new T.MeshBasicMaterial({ color: 0xffd426 });
-  const matBaton = new T.MeshToonMaterial({ color: 0x262626, gradientMap: degraus });
-
+  // =========================================================
+  // POLICIAL PERSEGUIDOR 3D: modelo obeso com corrida e limpeza de suor
+  // =========================================================
   const copRoot = new T.Group();
   copRoot.position.set(0, 0, 3.6);
   copRoot.visible = false;
@@ -2919,41 +3549,794 @@
   copBody.rotation.y = Math.PI;
   copRoot.add(copBody);
 
-  const CJ = {};
-  CJ.waist = makeJoint(copBody, 0, 0, 0);
-  makeBox(CJ.waist, 0.64, 0.92, 0.36, matCopBlue, 0, 0.46, 0, 0.055);
-  const badge = new T.Mesh(new T.BoxGeometry(0.11, 0.14, 0.04), matBadge);
-  badge.position.set(0.16, 0.68, 0.195);
-  CJ.waist.add(badge);
+  const copRig = (() => {
+    const body = copBody;
+  const stepData = new Uint8Array([
+    96, 96, 96, 255,
+    176, 176, 176, 255,
+    255, 255, 255, 255
+  ]);
+  const degraus = new T.DataTexture(stepData, 3, 1, T.RGBAFormat);
+  degraus.minFilter = T.NearestFilter;
+  degraus.magFilter = T.NearestFilter;
+  degraus.generateMipmaps = false;
+  degraus.needsUpdate = true;
 
-  CJ.neck = makeJoint(CJ.waist, 0, 0.92, 0);
-  makeBox(CJ.neck, 0.6, 0.58, 0.54, matSkin, 0, 0.38, 0, 0.055);
-  makeBox(CJ.neck, 0.72, 0.14, 0.68, matCopDark, 0, 0.72, 0.03, 0.05);
-  makeBox(CJ.neck, 0.54, 0.22, 0.48, matCopBlue, 0, 0.85, -0.02, 0.05);
-  const capBadge = new T.Mesh(new T.BoxGeometry(0.14, 0.14, 0.05), matBadge);
-  capBadge.position.set(0, 0.84, 0.24);
-  CJ.neck.add(capBadge);
-  const stache = new T.Mesh(new T.BoxGeometry(0.24, 0.07, 0.05), matHair);
-  stache.position.set(0, 0.28, 0.285);
-  CJ.neck.add(stache);
+  // Contornos 2D: BackSide shader
+  const outlineMats = {};
+  function materialContorno(thickness) {
+    const key = thickness.toFixed(3);
+    if (!outlineMats[key]) {
+      outlineMats[key] = new T.ShaderMaterial({
+        uniforms: {
+          uEsp: { value: thickness },
+          uCor: { value: new T.Color(0x161616) }
+        },
+        vertexShader: 'uniform float uEsp; void main(){ vec3 p = position + normal * uEsp; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }',
+        fragmentShader: 'uniform vec3 uCor; void main(){ gl_FragColor = vec4(uCor, 1.0); }',
+        side: T.BackSide
+      });
+    }
+    return outlineMats[key];
+  }
 
-  [-1, 1].forEach(s => {
-    const tag = s < 0 ? 'L' : 'R';
-    const sh = makeJoint(CJ.waist, 0.5 * s, 0.8, 0);
-    makeBox(sh, 0.27, 0.4, 0.27, matCopBlue, 0, -0.2, 0, 0.05);
-    const el = makeJoint(sh, 0, -0.4, 0);
-    makeBox(el, 0.25, 0.36, 0.25, matSkin, 0, -0.18, 0, 0.05);
-    if (s > 0) makeBox(el, 0.11, 0.68, 0.11, matBaton, 0, -0.58, 0.24, 0.025);
-    CJ['sh' + tag] = sh;
-    CJ['el' + tag] = el;
+  function geoContorno(geo, w, h, d) {
+    const g = geo.clone();
+    const p = g.attributes.position;
+    const n = g.attributes.normal;
+    const v = new T.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.set(
+        p.getX(i) / Math.max(0.001, w / 2),
+        p.getY(i) / Math.max(0.001, h / 2),
+        p.getZ(i) / Math.max(0.001, d / 2)
+      ).normalize();
+      n.setXYZ(i, v.x, v.y, v.z);
+    }
+    return g;
+  }
 
-    const hip = makeJoint(copBody, 0.16 * s, 0, 0);
-    makeBox(hip, 0.31, 0.5, 0.3, matCopDark, 0, -0.25, 0, 0.05);
-    const knee = makeJoint(hip, 0, -0.5, 0);
-    makeBox(knee, 0.28, 0.44, 0.28, matCopDark, 0, -0.22, 0, 0.05);
-    CJ['hip' + tag] = hip;
-    CJ['knee' + tag] = knee;
+  function texturaCanvas(drawFn, width = 256, height = 256) {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    drawFn(c.getContext('2d'), width, height);
+    const tex = new T.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // Helpers de geometria com contorno BackSide
+  function makeBox(parent, w, h, d, mat, x, y, z, esp = 0.04) {
+    const geo = new T.BoxGeometry(w, h, d);
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    parent.add(m);
+    if (esp > 0) {
+      const shell = new T.Mesh(geoContorno(geo, w, h, d), materialContorno(esp));
+      m.add(shell);
+    }
+    return m;
+  }
+
+  function makeEllipsoid(parent, r, sx, sy, sz, mat, x, y, z, esp = 0.036, rotY = 0) {
+    const geo = new T.SphereGeometry(r, 24, 18);
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.scale.set(sx, sy, sz);
+    m.rotation.y = rotY;
+    parent.add(m);
+    if (esp > 0) {
+      const shell = new T.Mesh(geo, materialContorno(esp));
+      m.add(shell);
+    }
+    return m;
+  }
+
+  function makeCyl(parent, rt, rb, h, seg, mat, x, y, z, esp = 0.025) {
+    const geo = new T.CylinderGeometry(rt, rb, h, seg);
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    parent.add(m);
+    if (esp > 0) {
+      const shell = new T.Mesh(geo, materialContorno(esp));
+      m.add(shell);
+    }
+    return m;
+  }
+
+  function makeJoint(parent, x, y, z) {
+    const g = new T.Group();
+    g.position.set(x, y, z);
+    parent.add(g);
+    return g;
+  }
+
+  // =========================================================
+  // TEXTURAS PROCEDURAIS DA FARDA POLICIAL
+  // =========================================================
+  const texShirtFront = texturaCanvas((g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#22426b');
+    grad.addColorStop(0.55, '#1e3a5f');
+    grad.addColorStop(1, '#122640');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+
+    // Trama sutil de tecido policial
+    g.strokeStyle = 'rgba(255,255,255,0.035)';
+    g.lineWidth = 1;
+    for (let i = -h; i < w + h; i += 6) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke();
+    }
+
+    // Carcela central (faixa dos botões)
+    g.fillStyle = '#152b47';
+    g.fillRect(w / 2 - 14, 0, 28, h);
+    g.strokeStyle = 'rgba(10,18,30,0.6)';
+    g.lineWidth = 2;
+    g.strokeRect(w / 2 - 14, 0, 28, h);
+
+    // Dois bolsos frontais com aba e botão dourado
+    const drawPocket = (px, py) => {
+      g.fillStyle = '#193252';
+      g.fillRect(px, py, 102, 108);
+      g.strokeStyle = '#0e1d30';
+      g.lineWidth = 3;
+      g.strokeRect(px, py, 102, 108);
+
+      // Aba do bolso
+      g.fillStyle = '#152b47';
+      g.beginPath();
+      g.moveTo(px - 2, py);
+      g.lineTo(px + 104, py);
+      g.lineTo(px + 104, py + 28);
+      g.lineTo(px + 51, py + 42);
+      g.lineTo(px - 2, py + 28);
+      g.closePath();
+      g.fill();
+      g.stroke();
+
+      // Costura tracejada
+      g.setLineDash([5, 4]);
+      g.strokeStyle = 'rgba(180,210,245,0.28)';
+      g.lineWidth = 2;
+      g.strokeRect(px + 6, py + 48, 90, 52);
+      g.setLineDash([]);
+
+      // Botão dourado da aba
+      g.fillStyle = '#f5b800';
+      g.strokeStyle = '#5c4100';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(px + 51, py + 24, 7, 0, Math.PI * 2);
+      g.fill(); g.stroke();
+    };
+    drawPocket(54, 148);
+    drawPocket(w - 156, 148);
+
+    // Sombra suave da dobra da barriga
+    const fold = g.createLinearGradient(0, h * 0.72, 0, h);
+    fold.addColorStop(0, 'rgba(0,0,0,0)');
+    fold.addColorStop(1, 'rgba(4,10,20,0.42)');
+    g.fillStyle = fold;
+    g.fillRect(0, h * 0.72, w, h * 0.28);
+  }, 512, 512);
+
+  const texBellyShirt = texturaCanvas((g, w, h) => {
+    const grad = g.createRadialGradient(w * 0.5, h * 0.42, 40, w * 0.5, h * 0.5, w * 0.58);
+    grad.addColorStop(0, '#274b78');
+    grad.addColorStop(0.55, '#1e3a5f');
+    grad.addColorStop(1, '#10223a');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+
+    // Trama do tecido
+    g.strokeStyle = 'rgba(255,255,255,0.03)';
+    g.lineWidth = 1;
+    for (let y = 0; y < h; y += 8) {
+      g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    }
+
+    // Carcela central vertical com tensão da barriga
+    g.fillStyle = '#152b47';
+    g.fillRect(w / 2 - 14, 0, 28, h);
+    g.strokeStyle = '#0c1828';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(w / 2 - 14, 0); g.lineTo(w / 2 - 14, h);
+    g.moveTo(w / 2 + 14, 0); g.lineTo(w / 2 + 14, h);
+    g.stroke();
+
+    // Rugas horizontais sutis esticando a camisa na barriga
+    g.strokeStyle = 'rgba(10,18,32,0.28)';
+    g.lineWidth = 4;
+    [130, 220, 310, 395].forEach(ry => {
+      g.beginPath();
+      g.moveTo(w * 0.16, ry);
+      g.quadraticCurveTo(w * 0.5, ry + 18, w * 0.84, ry);
+      g.stroke();
+    });
+
+    // Botões dourados tensionados
+    [95, 190, 285, 380].forEach(by => {
+      g.fillStyle = '#f5b800';
+      g.strokeStyle = '#5c4100';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(w / 2, by, 10, 0, Math.PI * 2);
+      g.fill(); g.stroke();
+      g.fillStyle = '#fff3b0';
+      g.beginPath();
+      g.arc(w / 2 - 3, by - 3, 3, 0, Math.PI * 2);
+      g.fill();
+    });
+  }, 512, 512);
+
+  const texShirtBack = texturaCanvas((g, w, h) => {
+    g.fillStyle = '#1b3454';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#102035';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(0, 72); g.lineTo(w, 72);
+    g.moveTo(w / 2, 72); g.lineTo(w / 2, h);
+    g.stroke();
+    g.setLineDash([6, 5]);
+    g.strokeStyle = 'rgba(180,210,245,0.25)';
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, 82); g.lineTo(w, 82); g.stroke();
+    g.setLineDash([]);
+  }, 256, 256);
+
+  const texPatch = texturaCanvas((g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    // Escudo do brasão de manga
+    g.fillStyle = '#102342';
+    g.strokeStyle = '#f5b800';
+    g.lineWidth = 10;
+    g.beginPath();
+    g.moveTo(w * 0.16, h * 0.12);
+    g.lineTo(w * 0.84, h * 0.12);
+    g.lineTo(w * 0.84, h * 0.56);
+    g.quadraticCurveTo(w * 0.5, h * 0.94, w * 0.16, h * 0.56);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    // Estrela dourada central
+    g.fillStyle = '#f5b800';
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 48 : 20;
+      const a = -Math.PI / 2 + i * Math.PI / 5;
+      const x = w / 2 + Math.cos(a) * r;
+      const y = h * 0.48 + Math.sin(a) * r;
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.closePath();
+    g.fill();
+  }, 256, 256);
+
+  const texNameplate = texturaCanvas((g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#ffe37a');
+    grad.addColorStop(0.5, '#f5b800');
+    grad.addColorStop(1, '#c98e00');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#2d1f00';
+    g.lineWidth = 10;
+    g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = '#18181b';
+    g.font = '900 44px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('OFICIAL', w / 2, h / 2 + 2);
+  }, 256, 80);
+
+  const texBadge = texturaCanvas((g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    // Escudo dourado em relevo
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#fff0a6');
+    grad.addColorStop(0.5, '#f5b800');
+    grad.addColorStop(1, '#b87d00');
+    g.fillStyle = grad;
+    g.strokeStyle = '#2a1c00';
+    g.lineWidth = 12;
+    g.beginPath();
+    g.moveTo(w * 0.5, 18);
+    g.lineTo(w * 0.88, 56);
+    g.lineTo(w * 0.82, 166);
+    g.quadraticCurveTo(w * 0.5, 244, w * 0.18, 166);
+    g.lineTo(w * 0.12, 56);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    g.fillStyle = '#142642';
+    g.beginPath(); g.arc(w / 2, 128, 42, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff0a6';
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 30 : 12;
+      const a = -Math.PI / 2 + i * Math.PI / 5;
+      const x = w / 2 + Math.cos(a) * r;
+      const y = 128 + Math.sin(a) * r;
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.closePath(); g.fill();
+  }, 256, 256);
+
+  const texPantsSide = texturaCanvas((g, w, h) => {
+    g.fillStyle = '#101f36';
+    g.fillRect(0, 0, w, h);
+    // Faixa lateral sutil azul-clara/preta
+    g.fillStyle = '#091220';
+    g.fillRect(w / 2 - 26, 0, 52, h);
+    g.fillStyle = '#3b6ea5';
+    g.fillRect(w / 2 - 8, 0, 16, h);
+  }, 256, 256);
+
+  const texBootFront = texturaCanvas((g, w, h) => {
+    g.fillStyle = '#16171b';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#383b45';
+    g.lineWidth = 8;
+    for (let y = 32; y < h - 40; y += 34) {
+      g.beginPath();
+      g.moveTo(48, y); g.lineTo(w - 48, y + 18);
+      g.moveTo(w - 48, y); g.lineTo(48, y + 18);
+      g.stroke();
+    }
+  }, 256, 256);
+
+  // =========================================================
+  // MATERIAIS
+  // =========================================================
+  const matSkin = new T.MeshToonMaterial({ color: 0xf4b68d, gradientMap: degraus });
+  const matHair = new T.MeshToonMaterial({ color: 0x3b2416, gradientMap: degraus });
+  const matMustache = new T.MeshToonMaterial({ color: 0x452816, gradientMap: degraus });
+  const matShirtNavy = new T.MeshToonMaterial({ color: 0x1e3a5f, gradientMap: degraus });
+  const matShirtDark = new T.MeshToonMaterial({ color: 0x152b47, gradientMap: degraus });
+  const matShirtFront = new T.MeshToonMaterial({ map: texShirtFront, gradientMap: degraus });
+  const matShirtBack = new T.MeshToonMaterial({ map: texShirtBack, gradientMap: degraus });
+  const matBellyShirt = new T.MeshToonMaterial({ map: texBellyShirt, gradientMap: degraus });
+  const matPants = new T.MeshToonMaterial({ color: 0x101f36, gradientMap: degraus });
+  const matPantsSide = new T.MeshToonMaterial({ map: texPantsSide, gradientMap: degraus });
+  const matGold = new T.MeshToonMaterial({ color: 0xf5b800, gradientMap: degraus });
+  const matSilver = new T.MeshToonMaterial({ color: 0xd1d5db, gradientMap: degraus });
+  const matBlack = new T.MeshToonMaterial({ color: 0x14151a, gradientMap: degraus });
+  const matLeather = new T.MeshToonMaterial({ color: 0x1c1917, gradientMap: degraus });
+  const matBoot = new T.MeshToonMaterial({ color: 0x111216, gradientMap: degraus });
+  const matBootSole = new T.MeshToonMaterial({ color: 0x26272e, gradientMap: degraus });
+  const matBootFront = new T.MeshToonMaterial({ map: texBootFront, gradientMap: degraus });
+  const matLens = new T.MeshToonMaterial({ color: 0x0b0d14, gradientMap: degraus });
+  const matGlint = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.52, depthWrite: false });
+  const matFlashLens = new T.MeshBasicMaterial({ color: 0xffe066 });
+  const matMouth = new T.MeshBasicMaterial({ color: 0x161616 });
+  const matPatch = new T.MeshBasicMaterial({ map: texPatch, transparent: true, depthWrite: false });
+  const matBadge = new T.MeshBasicMaterial({ map: texBadge, transparent: true, depthWrite: false });
+  const matNameplate = new T.MeshToonMaterial({ map: texNameplate, gradientMap: degraus });
+
+  // =========================================================
+  // PERSONAGEM ARTICULADO: POLICIAL OBESO
+  // =========================================================
+
+
+
+  const J = {};
+  J.waist = makeJoint(body, 0, 0, 0);
+
+  // --- 2. TRONCO, BARRIGA SALIENTE E FARDA POLICIAL ---
+  const shirtTorso = makeBox(
+    J.waist, 1.14, 1.00, 0.74,
+    [matShirtDark, matShirtDark, matShirtNavy, matShirtNavy, matShirtFront, matShirtBack],
+    0, 0.47, 0.01, 0.055
+  );
+
+  // Peito mais gordinho/cheio: dois volumes frontais suaves assentados sobre a camisa
+  const chestGroup = new T.Group();
+  chestGroup.position.set(0, 0.70, 0.34);
+  J.waist.add(chestGroup);
+  [-0.26, 0.26].forEach(cx => {
+    makeEllipsoid(chestGroup, 0.31, 1.12, 0.88, 0.62, matShirtNavy, cx, 0, 0, 0.028);
   });
+
+  // Costas mais gordinhas/encorpadas: região superior (escápulas) e lombar arredondadas
+  const backGroup = new T.Group();
+  backGroup.position.set(0, 0.50, -0.34);
+  J.waist.add(backGroup);
+  makeEllipsoid(backGroup, 0.46, 1.24, 0.96, 0.58, matShirtBack, 0, 0.14, -0.02, 0.036);
+  makeEllipsoid(backGroup, 0.42, 1.20, 0.72, 0.52, matShirtDark, 0, -0.22, -0.01, 0.032);
+
+  // Barriga redonda um pouco menor (~15% menos projetada/larga), ainda bem gordinha
+  const bellyGroup = new T.Group();
+  bellyGroup.position.set(0, 0.26, 0.24);
+  J.waist.add(bellyGroup);
+  makeEllipsoid(bellyGroup, 0.44, 1.14, 0.88, 0.88, matBellyShirt, 0, 0, 0, 0.042, -Math.PI / 2);
+
+  // Volume lateral/traseiro do quadril para conectar bem com as pernas grossas e costas cheias
+  makeEllipsoid(J.waist, 0.45, 1.24, 0.58, 0.82, matPants, 0, 0.05, -0.06, 0.04);
+
+  // Gola dobrada azul-escura acompanhando o peitoral mais cheio
+  makeBox(J.waist, 0.48, 0.14, 0.40, matShirtDark, 0, 0.97, 0.05, 0.025);
+  [-0.18, 0.18].forEach(gx => {
+    const collar = makeBox(J.waist, 0.21, 0.12, 0.06, matShirtNavy, gx, 0.93, 0.39, 0.015);
+    collar.rotation.z = gx < 0 ? 0.35 : -0.35;
+  });
+
+  // Gravata azul-escura com prendedor dourado assentada sobre o peitoral
+  const tie = new T.Group();
+  tie.position.set(0, 0.89, 0.47);
+  J.waist.add(tie);
+  makeBox(tie, 0.11, 0.10, 0.05, matPants, 0, 0.0, 0, 0.012);
+  makeBox(tie, 0.09, 0.38, 0.04, matPants, 0, -0.23, 0.02, 0.012);
+  makeBox(tie, 0.12, 0.035, 0.055, matGold, 0, -0.26, 0.035, 0.008);
+
+  // Dragonas (ombros) com botão e listra dourada ajustadas ao tronco mais largo
+  [-0.47, 0.47].forEach(ex => {
+    const ep = makeBox(J.waist, 0.25, 0.05, 0.24, matShirtDark, ex, 0.98, 0, 0.015);
+    makeBox(ep, 0.06, 0.025, 0.19, matGold, -Math.sign(ex) * 0.06, 0.03, 0, 0.005);
+    makeCyl(ep, 0.032, 0.032, 0.025, 10, matGold, Math.sign(ex) * 0.06, 0.03, 0, 0.005);
+  });
+
+  // Distintivo dourado reposicionado na frente do peitoral esquerdo
+  const badgeMesh = new T.Mesh(new T.PlaneGeometry(0.22, 0.22), matBadge);
+  badgeMesh.position.set(0.30, 0.72, 0.525);
+  badgeMesh.rotation.x = -0.10;
+  J.waist.add(badgeMesh);
+
+  // Plaqueta metálica de nome ("OFICIAL") reposicionada na frente do peitoral direito
+  const namePlate = makeBox(J.waist, 0.26, 0.085, 0.028, matNameplate, -0.30, 0.71, 0.515, 0.008);
+  namePlate.rotation.x = -0.10;
+
+  // Rádio comunicador preto preso no ombro esquerdo com antena e fio espiral
+  const radioGrp = new T.Group();
+  radioGrp.position.set(0.49, 0.85, 0.28);
+  J.waist.add(radioGrp);
+  makeBox(radioGrp, 0.14, 0.18, 0.09, matBlack, 0, 0, 0, 0.016);
+  makeCyl(radioGrp, 0.014, 0.018, 0.18, 8, matBlack, 0.04, 0.16, 0, 0.008);
+  // Fio espiral descendo pela lateral até o cinto
+  for (let i = 0; i < 6; i++) {
+    const coil = new T.Mesh(new T.TorusGeometry(0.035, 0.01, 6, 12), matBlack);
+    coil.position.set(0.09, -0.10 - i * 0.09, -0.02 - i * 0.022);
+    coil.rotation.x = Math.PI / 2;
+    radioGrp.add(coil);
+  }
+
+  // --- 3. CINTO TÁTICO MUITO DETALHADO ---
+  const beltGroup = new T.Group();
+  beltGroup.position.set(0, 0.05, 0.0);
+  J.waist.add(beltGroup);
+
+  // Cinto largo de couro preto acompanhando a nova barriga e as costas cheias
+  makeBox(beltGroup, 1.18, 0.14, 0.80, matLeather, 0, 0, -0.02, 0.024);
+  // Frente arredondada do cinto ajustada sob a barriga menor
+  const beltArc = new T.Mesh(new T.TorusGeometry(0.50, 0.072, 10, 28, Math.PI), matLeather);
+  beltArc.rotation.x = Math.PI / 2;
+  beltArc.scale.set(1.06, 0.88, 1.0);
+  beltArc.position.set(0, 0.0, 0.14);
+  beltGroup.add(beltArc);
+
+  // Fivela retangular prateada na frente, encostada no arco do cinto
+  makeBox(beltGroup, 0.22, 0.18, 0.06, matSilver, 0, 0, 0.60, 0.014);
+  makeBox(beltGroup, 0.12, 0.10, 0.03, matBlack, 0, 0, 0.63, 0.008);
+
+  // Coldre lateral direito com pistola preta encaixada
+  const holster = new T.Group();
+  holster.position.set(-0.62, -0.06, 0.04);
+  beltGroup.add(holster);
+  makeBox(holster, 0.13, 0.30, 0.20, matBlack, 0, -0.08, 0, 0.018);
+  // Cabo da pistola saindo do coldre
+  const grip = makeBox(holster, 0.075, 0.17, 0.10, matLeather, -0.02, 0.12, -0.04, 0.012);
+  grip.rotation.x = -0.35;
+  makeBox(holster, 0.08, 0.08, 0.22, matSilver, 0, 0.06, 0.04, 0.01);
+
+  // Porta-carregadores pretos na frente esquerda
+  [-0.36, -0.22].forEach(px => {
+    makeBox(beltGroup, 0.11, 0.18, 0.10, matBlack, px, -0.02, 0.48, 0.012);
+    makeBox(beltGroup, 0.04, 0.04, 0.02, matSilver, px, 0.03, 0.535, 0.004);
+  });
+
+  // Lanterna tática com lente amarelada na frente direita
+  const flashGrp = new T.Group();
+  flashGrp.position.set(0.38, -0.04, 0.47);
+  beltGroup.add(flashGrp);
+  makeCyl(flashGrp, 0.055, 0.048, 0.24, 12, matBlack, 0, -0.04, 0, 0.012);
+  const lensMesh = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 0.02, 12), matFlashLens);
+  lensMesh.position.set(0, -0.16, 0);
+  flashGrp.add(lensMesh);
+
+  // Bolsa / Rádio na cintura traseira direita, encaixado nas costas mais cheias
+  makeBox(beltGroup, 0.22, 0.24, 0.14, matBlack, -0.34, -0.02, -0.49, 0.016);
+  makeCyl(beltGroup, 0.016, 0.018, 0.22, 8, matBlack, -0.39, 0.18, -0.49, 0.008);
+
+  // Algemas prateadas (dois aros) atrás/na lateral esquerda
+  const cuffsGrp = new T.Group();
+  cuffsGrp.position.set(0.32, -0.08, -0.49);
+  beltGroup.add(cuffsGrp);
+  [-0.07, 0.07].forEach(cx => {
+    const ring = new T.Mesh(new T.TorusGeometry(0.068, 0.016, 8, 18), matSilver);
+    ring.position.set(cx, -0.02, 0);
+    cuffsGrp.add(ring);
+  });
+  makeBox(cuffsGrp, 0.10, 0.03, 0.02, matSilver, 0, 0.05, 0, 0.005);
+
+  // Cassetete / tonfa preta pendurado na lateral esquerda
+  const batonGrp = new T.Group();
+  batonGrp.position.set(0.62, -0.02, 0.02);
+  batonGrp.rotation.x = 0.28;
+  beltGroup.add(batonGrp);
+  makeCyl(batonGrp, 0.038, 0.038, 0.62, 10, matBlack, 0, -0.24, 0, 0.012);
+  const handle = makeCyl(batonGrp, 0.03, 0.03, 0.18, 8, matBlack, 0, -0.06, 0.10, 0.008);
+  handle.rotation.x = Math.PI / 2;
+
+  // --- 1. CABEÇA, ROSTO, BIGODE, ÓCULOS AVIADOR E QUEPE POLICIAL ---
+  J.neck = makeJoint(J.waist, 0, 0.96, 0);
+  // Pescoço grosso
+  makeBox(J.neck, 0.34, 0.18, 0.28, matSkin, 0, 0.07, 0, 0.04);
+  // Papada / queixo duplo
+  makeEllipsoid(J.neck, 0.25, 1.26, 0.56, 1.06, matSkin, 0, 0.11, 0.17, 0.032);
+  // Cabeça arredondada e larga
+  makeBox(J.neck, 0.74, 0.62, 0.64, matSkin, 0, 0.42, 0, 0.05);
+  // Bochechas cheinhas
+  [-0.31, 0.31].forEach(cx => {
+    makeEllipsoid(J.neck, 0.17, 0.96, 0.85, 0.95, matSkin, cx, 0.31, 0.18, 0.028);
+  });
+  // Orelhas
+  [-0.40, 0.40].forEach(ex => {
+    makeEllipsoid(J.neck, 0.085, 0.55, 0.95, 0.7, matSkin, ex, 0.40, 0.0, 0.018);
+  });
+
+  // Nariz arredondado
+  makeEllipsoid(J.neck, 0.075, 1.1, 0.85, 1.05, matSkin, 0, 0.37, 0.34, 0.016);
+
+  // Bigode cheio castanho abaixo do nariz
+  const stacheGrp = new T.Group();
+  stacheGrp.position.set(0, 0.28, 0.34);
+  J.neck.add(stacheGrp);
+  makeEllipsoid(stacheGrp, 0.10, 1.25, 0.65, 0.65, matMustache, -0.09, 0, 0, 0.016);
+  makeEllipsoid(stacheGrp, 0.10, 1.25, 0.65, 0.65, matMustache, 0.09, 0, 0, 0.016);
+
+  // Boca discreta abaixo do bigode
+  const mouth = new T.Mesh(new T.BoxGeometry(0.14, 0.024, 0.02), matMouth);
+  mouth.position.set(0, 0.21, 0.33);
+  J.neck.add(mouth);
+
+  // Cabelo curto castanho nas laterais e nuca
+  makeBox(J.neck, 0.78, 0.36, 0.18, matHair, 0, 0.46, -0.32, 0.036);
+  [-0.37, 0.37].forEach(hx => {
+    makeBox(J.neck, 0.08, 0.26, 0.42, matHair, hx, 0.52, -0.08, 0.018);
+  });
+
+  // Óculos escuros estilo aviador com armação dourada fina e reflexo branco sutil
+  const glassesGrp = new T.Group();
+  glassesGrp.position.set(0, 0.46, 0.335);
+  J.neck.add(glassesGrp);
+  [-0.17, 0.17].forEach(gx => {
+    const frame = new T.Mesh(new T.TorusGeometry(0.115, 0.014, 8, 22), matGold);
+    frame.scale.set(1.12, 0.92, 1);
+    frame.position.set(gx, 0, 0);
+    glassesGrp.add(frame);
+
+    const lens = new T.Mesh(new T.CircleGeometry(0.108, 20), matLens);
+    lens.scale.set(1.1, 0.9, 1);
+    lens.position.set(gx, 0, -0.005);
+    glassesGrp.add(lens);
+
+    // Reflexo branco diagonal sutil
+    const glint = new T.Mesh(new T.PlaneGeometry(0.032, 0.14), matGlint);
+    glint.position.set(gx - 0.035, 0.01, 0.005);
+    glint.rotation.z = -0.48;
+    glassesGrp.add(glint);
+
+    // Haste dourada
+    makeBox(glassesGrp, 0.018, 0.018, 0.44, matGold, Math.sign(gx) * 0.28, 0.03, -0.22, 0);
+  });
+  // Ponte dupla aviador
+  makeBox(glassesGrp, 0.12, 0.016, 0.016, matGold, 0, 0.04, 0.008, 0);
+  makeBox(glassesGrp, 0.10, 0.014, 0.014, matGold, 0, 0.08, 0.008, 0);
+
+  // Quepe policial azul-marinho (coroa octogonal larga, faixa preta, cordão dourado, aba brilhante e distintivo)
+  const capGroup = new T.Group();
+  capGroup.position.set(0, 0.72, 0.02);
+  J.neck.add(capGroup);
+
+  // Base/faixa preta do quepe
+  makeCyl(capGroup, 0.42, 0.40, 0.15, 24, matBlack, 0, 0.02, 0, 0.025);
+  // Coroa octogonal azul-marinho
+  const crown = new T.Mesh(new T.CylinderGeometry(0.54, 0.41, 0.24, 8), matShirtNavy);
+  crown.position.set(0, 0.19, -0.02);
+  crown.rotation.y = Math.PI / 8;
+  capGroup.add(crown);
+  crown.add(new T.Mesh(crown.geometry, materialContorno(0.03)));
+
+  // Cordão dourado frontal
+  makeBox(capGroup, 0.68, 0.03, 0.03, matGold, 0, -0.01, 0.41, 0.006);
+  // Aba curva preta brilhante
+  const brim = new T.Mesh(new T.CylinderGeometry(0.46, 0.46, 0.04, 22, 1, false, -Math.PI * 0.48, Math.PI * 0.96), matBoot);
+  brim.position.set(0, -0.05, 0.24);
+  brim.rotation.x = 0.18;
+  capGroup.add(brim);
+
+  // Distintivo dourado na frente da coroa do quepe
+  const capBadge = new T.Mesh(new T.PlaneGeometry(0.18, 0.18), matBadge);
+  capBadge.position.set(0, 0.18, 0.44);
+  capBadge.rotation.x = -0.18;
+  capGroup.add(capBadge);
+
+  // --- BRAÇOS ROBUSTOS COM MANGA CURTA E PATCH POLICIAL ---
+  function buildArm(side) {
+    const tag = side < 0 ? 'L' : 'R';
+    const sh = makeJoint(J.waist, 0.78 * side, 0.80, 0);
+
+    // Manga curta ajustada ao braço grosso
+    makeBox(sh, 0.46, 0.30, 0.46, matShirtNavy, 0, -0.11, 0, 0.038);
+    // Barra dobrada da manga
+    makeBox(sh, 0.49, 0.065, 0.49, matShirtDark, 0, -0.26, 0, 0.018);
+
+    // Brasão/patch policial dourado e azul na lateral externa da manga
+    const patch = new T.Mesh(new T.PlaneGeometry(0.20, 0.20), matPatch);
+    patch.position.set(0.252 * side, -0.13, 0);
+    patch.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    sh.add(patch);
+
+    // Braço nu abaixo da manga
+    makeBox(sh, 0.38, 0.24, 0.38, matSkin, 0, -0.34, 0, 0.04);
+
+    const el = makeJoint(sh, 0, -0.44, 0);
+    makeBox(el, 0.36, 0.38, 0.36, matSkin, 0, -0.19, 0, 0.042);
+
+    const wr = makeJoint(el, 0, -0.38, 0);
+    const hand = new T.Group();
+    hand.rotation.y = side * 2.0 + Math.PI;
+    wr.add(hand);
+    makeBox(hand, 0.33, 0.31, 0.17, matSkin, 0, -0.15, 0, 0.036);
+    [[-0.105, [0.095, 0.075]], [0, [0.105, 0.082]], [0.105, [0.095, 0.075]]].forEach(([fx, segs]) => {
+      let p = hand, px = fx, py = -0.3;
+      segs.forEach(L => {
+        const g = makeJoint(p, px, py, 0);
+        const h = L - 0.012;
+        makeBox(g, 0.085, h, 0.085, matSkin, 0, -h / 2, 0, 0.014);
+        p = g; px = 0; py = -L;
+      });
+    });
+    const th = makeJoint(hand, 0.16 * side, -0.12, 0);
+    const inc = new T.Group();
+    inc.rotation.z = 0.7 * side;
+    th.add(inc);
+    makeBox(inc, 0.068, 0.095, 0.068, matSkin, 0, -0.045, 0, 0.012);
+
+    // Braços levemente abertos por conta da largura do corpo e cinto tático
+    sh.rotation.z = 0.18 * side;
+    J['sh' + tag] = sh;
+    J['el' + tag] = el;
+  }
+  buildArm(-1);
+  buildArm(1);
+
+  // --- 4. PERNAS, CALÇA SOCIAL POLICIAL E COTURNOS ---
+  function buildLeg(side) {
+    const tag = side < 0 ? 'L' : 'R';
+    const hip = makeJoint(body, 0.27 * side, 0, 0);
+
+    const sideMatArr = side > 0
+      ? [matPantsSide, matPants, matPants, matPants, matPants, matPants]
+      : [matPants, matPantsSide, matPants, matPants, matPants, matPants];
+
+    // Coxas bem grossas com faixa lateral
+    makeBox(hip, 0.46, 0.52, 0.46, sideMatArr, 0, -0.26, 0, 0.048);
+    // Bolso traseiro discreto
+    makeBox(hip, 0.22, 0.04, 0.04, matShirtDark, 0, -0.16, -0.24, 0.01);
+
+    const knee = makeJoint(hip, 0, -0.52, 0);
+    // Canela grossa com faixa lateral
+    makeBox(knee, 0.42, 0.40, 0.42, sideMatArr, 0, -0.20, 0, 0.045);
+
+    const ankle = makeJoint(knee, 0, -0.40, 0);
+    // Coturno preto brilhante com detalhe de cadarço e solado grosso
+    const bootMatArr = [matBoot, matBoot, matBoot, matBootSole, matBootFront, matBoot];
+    makeBox(ankle, 0.37, 0.24, 0.39, bootMatArr, 0, -0.05, 0.03, 0.036);
+    // Biqueira arredondada
+    makeEllipsoid(ankle, 0.17, 1.05, 0.65, 1.05, matBoot, 0, -0.12, 0.22, 0.025);
+    // Solado grosso
+    makeBox(ankle, 0.40, 0.075, 0.52, matBootSole, 0, -0.18, 0.09, 0.02);
+
+    J['hip' + tag] = hip;
+    J['knee' + tag] = knee;
+    J['ankle' + tag] = ankle;
+  }
+  buildLeg(-1);
+  buildLeg(1);
+
+  // PARTÍCULAS 3D DE GOTAS DE SUOR
+  // =========================================================
+  const sweatGroup = new T.Group();
+  J.neck.add(sweatGroup);
+
+  const matSweat = new T.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false
+  });
+  const sweatDrops = [];
+  const sweatGeo = new T.SphereGeometry(0.036, 10, 8);
+  const sweatOutlineMat = materialContorno(0.008);
+
+  function spawnSweatDrop(side, burst = false) {
+    const drop = new T.Mesh(sweatGeo, matSweat.clone());
+    drop.scale.set(0.78, 1.48, 0.78);
+    const shell = new T.Mesh(sweatGeo, sweatOutlineMat);
+    drop.add(shell);
+
+    const startX = side * (0.28 + Math.random() * 0.14);
+    const startY = 0.56 + Math.random() * 0.16;
+    const startZ = 0.26 + Math.random() * 0.08;
+    drop.position.set(startX, startY, startZ);
+
+    const speedMul = burst ? 1.55 : 0.75;
+    drop.userData = {
+      vx: side * (0.55 + Math.random() * 0.85) * speedMul,
+      vy: (0.45 + Math.random() * 0.75) * (burst ? 1.25 : 0.65),
+      vz: (0.18 + Math.random() * 0.45) * speedMul,
+      life: 0,
+      maxLife: 0.55 + Math.random() * 0.45
+    };
+    sweatGroup.add(drop);
+    sweatDrops.push(drop);
+  }
+
+  function updateSweat(dt, emitRate, wipeBurst) {
+    if (emitRate > 0 && Math.random() < emitRate * dt) {
+      spawnSweatDrop(Math.random() < 0.5 ? -1 : 1, wipeBurst);
+    }
+    for (let i = sweatDrops.length - 1; i >= 0; i--) {
+      const d = sweatDrops[i];
+      const u = d.userData;
+      u.life += dt;
+      if (u.life >= u.maxLife) {
+        sweatGroup.remove(d);
+        d.material.dispose();
+        sweatDrops.splice(i, 1);
+        continue;
+      }
+      u.vy -= 2.8 * dt;
+      d.position.x += u.vx * dt;
+      d.position.y += u.vy * dt;
+      d.position.z += u.vz * dt;
+      d.rotation.z = Math.atan2(u.vx, -u.vy) * 0.6;
+      const alpha = Math.max(0, 1 - u.life / u.maxLife);
+      d.material.opacity = 0.88 * alpha;
+      const s = 0.65 + alpha * 0.45;
+      d.scale.set(0.75 * s, 1.45 * s, 0.75 * s);
+    }
+  }
+
+  // =========================================================
+  // SISTEMA DE ANIMAÇÕES E CONTROLES
+  // =========================================================
+  let animMode = 'combo'; // 'combo' | 'run' | 'wipe' | 'idle'
+  const buttons = document.querySelectorAll('#controls button');
+  buttons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      animMode = btn.dataset.mode;
+      buttons.forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  function smooth(current, target, rate, dt) {
+    return current + (target - current) * Math.min(1, rate * dt);
+  }
+
+  // =========================================================
+  // VISUALIZAÇÃO, ARRASTE E LOOP DE ANIMAÇÃO
+  // =========================================================
+    return { J, updateSweat, spawnSweatDrop };
+  })();
+  const CJ = copRig.J;
 
   // =========================================================
   // CENÁRIO 3D CEL-SHADED
@@ -3437,6 +4820,7 @@
   let lastFootstep = 0, landSquash = 0, jumpStretch = 0, turnImpulse = 0;
   let copX = 0, copZ = 3.6, copY = 0, copDuckT = 0;
   let copMode = 'chase';
+  let copSweatClock = 0, copWipePhase = 0, copBurstT = 0;
   let copIntroT = 0, copAppearT = 1, copFollowT = 0, copStayT = 0;
   let camSurfaceY = 0;
   let gameMode = 'normal';
@@ -3479,8 +4863,97 @@
     }
   }
 
+  // Rastro do Punho Dracônico: estrelas, partículas douradas, pretas e azuis que ficam para trás ao correr
+  const dragonTrail = [];
+  const dragonTrailColors = [0xffd700, 0xffd700, 0xffe57f, 0x0a0a0a, 0x1a75ff, 0x00e5ff];
+  let dragonTrailTimer = 0;
+  const dragonTrailV = new T.Vector3();
+  const dragonStarTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const r = i % 2 === 0 ? 31 : 8;
+      const x = 32 + Math.cos(a) * r, y = 32 + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    return new T.CanvasTexture(c);
+  })();
+  const dragonFlameTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 40, 2, 32, 36, 30);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.3, 'rgba(0,229,255,0.95)');
+    g.addColorStop(0.6, 'rgba(26,117,255,0.65)');
+    g.addColorStop(1, 'rgba(0,85,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    return new T.CanvasTexture(c);
+  })();
+  const dragonFlameColors = [0x1a75ff, 0x00e5ff, 0x2aa8ff];
+  function spawnDragonTrailPiece(x, y, z) {
+    if (dragonTrail.length > 340) return;
+    const mat = new T.SpriteMaterial({
+      map: dragonStarTex,
+      color: dragonTrailColors[(Math.random() * dragonTrailColors.length) | 0],
+      transparent: true, opacity: 0.95, depthWrite: false
+    });
+    const s = new T.Sprite(mat);
+    s.position.set(x + (Math.random() - 0.5) * 0.35, y + (Math.random() - 0.5) * 0.35, z + (Math.random() - 0.5) * 0.2);
+    const size = 0.14 + Math.random() * 0.18;
+    s.scale.set(size, size, 1);
+    scene.add(s);
+    dragonTrail.push({ mesh: s, life: 0.75, max: 0.75, size, g: 0.9, vx: (Math.random() - 0.5) * 1.4, vy: 0.5 + Math.random() * 1.2 });
+  }
+  function spawnDragonFlamePiece(x, y, z) {
+    if (dragonTrail.length > 340) return;
+    const mat = new T.SpriteMaterial({
+      map: dragonFlameTex,
+      color: dragonFlameColors[(Math.random() * dragonFlameColors.length) | 0],
+      transparent: true, opacity: 0.9, depthWrite: false, blending: T.AdditiveBlending
+    });
+    const s = new T.Sprite(mat);
+    s.position.set(x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.2, z + (Math.random() - 0.5) * 0.2);
+    const size = 0.3 + Math.random() * 0.3;
+    s.scale.set(size, size, 1);
+    scene.add(s);
+    dragonTrail.push({ mesh: s, life: 0.65, max: 0.65, size, g: 0.8, flame: true, vx: (Math.random() - 0.5) * 0.8, vy: 1.2 + Math.random() * 1.0 });
+  }
+  function updateDragonTrail(dt) {
+    for (let i = dragonTrail.length - 1; i >= 0; i--) {
+      const p = dragonTrail[i];
+      p.life -= dt;
+      if (p.life <= 0) { scene.remove(p.mesh); p.mesh.material.dispose(); dragonTrail.splice(i, 1); continue; }
+      const r = p.life / p.max;
+      const m = p.mesh;
+      m.position.x += p.vx * dt;
+      m.position.y += p.vy * dt;
+      m.position.z += (state === 'playing' ? speed : 0) * dt;
+      p.vy -= p.g * dt;
+      const flicker = p.flame ? 1 + 0.12 * Math.sin(p.life * 30) : 1;
+      m.scale.setScalar(p.size * (0.4 + r * 0.6) * flicker);
+      m.material.rotation += dt * (p.flame ? 1.5 : 3);
+      m.material.opacity = r * 0.95;
+    }
+  }
+
   // Altura do teto dos trens (onde o jogador pode andar)
   const BUS_ROOF_Y = 4.55;
+  // Metade da largura do trem/placa somada à do personagem: a partir daqui ele encosta no obstáculo
+  const OBST_W = 1.38;
   let entities = [];
   let toastTimer = null;
 
@@ -3507,6 +4980,8 @@
     dustParticles.length = 0;
     for (let i = 0; i < fireTrail.length; i++) scene.remove(fireTrail[i].mesh);
     fireTrail.length = 0;
+    for (let i = 0; i < dragonTrail.length; i++) scene.remove(dragonTrail[i].mesh);
+    dragonTrail.length = 0;
   }
 
   function getFootprint(type, variant) {
@@ -3641,7 +5116,9 @@
   const CALCA_ANGELICAL_PRICE = 5000;
   const CALCA_BAGGY_PRICE = 2000;
   const PUNHO_ARDENTE_PRICE = 3000;
+  const PUNHO_DRACONICO_PRICE = 5000;
   const BARBINHA_PRICE = 1000;
+  const CARMESIM_PRICE = 1000;
   const CAMISA_PRICE = 1000;
   const CHINELO_PRICE = 500;
   const BONE_PRICE = 1000;
@@ -3704,7 +5181,37 @@
       <line x1="64" y1="48" x2="64" y2="72" stroke="#7c2d12" stroke-width="2"/>
     </svg>`;
 
+  const PUNHO_DRACONICO_SVG = `
+    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="dracAura" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="30%" stop-color="#ffe57f" stop-opacity="0.9"/>
+          <stop offset="62%" stop-color="#1a75ff" stop-opacity="0.55"/>
+          <stop offset="100%" stop-color="#0055ff" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <circle cx="50" cy="50" r="46" fill="#06142e"/>
+      <circle cx="50" cy="50" r="40" fill="url(#dracAura)"/>
+      <circle cx="50" cy="50" r="34" fill="none" stroke="#ffd700" stroke-width="2" stroke-dasharray="4 3"/>
+      <g transform="translate(50 50)" stroke="#161616" stroke-width="1.2" stroke-linejoin="round">
+        
+        
+        
+        
+        
+      </g>
+      <circle cx="50" cy="50" r="7" fill="#f2fdff" stroke="#00e5ff" stroke-width="2"/>
+    </svg>`;
+
   const BARBINHA_SVG = `<img src="data:image/png;base64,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" alt="Barbinha" style="width:100%;height:100%;object-fit:contain;display:block">`;
+
+  const CARMESIM_SVG = `
+    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <rect x="10" y="20" width="80" height="22" fill="#000000" stroke="#161616" stroke-width="2"/>
+      <rect x="10" y="52" width="80" height="22" fill="#6e0d1a" stroke="#161616" stroke-width="2"/>
+      <path d="M50 78 L58 88 L50 98 L42 88 Z" fill="#2ee86b" stroke="#161616" stroke-width="1.5"/>
+    </svg>`;
 
   const CAMISA_SVG = `
     <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
@@ -4274,6 +5781,7 @@
     if (!accounts[currentUser]) return;
     const acc = normalizeAccount(accounts[currentUser]);
     if (maskId === 'barbinha_velho' && !acc.owned.includes('barbinha_velho')) return;
+    if (maskId === 'mascara_carmesim' && !acc.owned.includes('mascara_carmesim')) return;
     acc.equippedMask = maskId;
     accounts[currentUser] = acc;
     saveAccounts(accounts);
@@ -4281,6 +5789,37 @@
     renderShop();
     renderVaultCategory(activeVaultCat);
     sfx.coin();
+  }
+
+  function buyCarmesim() {
+    const fb = document.getElementById('shopFeedback');
+    if (!currentUser) return;
+    const accounts = loadAccounts();
+    if (!accounts[currentUser]) return;
+    const acc = normalizeAccount(accounts[currentUser]);
+
+    if (acc.owned.includes('mascara_carmesim')) {
+      equipMask('mascara_carmesim');
+      return;
+    }
+    if (acc.coins < CARMESIM_PRICE) {
+      fb.className = 'modal-feedback';
+      fb.textContent = `Saldo insuficiente! Você precisa de ${CARMESIM_PRICE} moedas.`;
+      sfx.hit();
+      return;
+    }
+
+    acc.coins -= CARMESIM_PRICE;
+    acc.owned.push('mascara_carmesim');
+    acc.equippedMask = 'mascara_carmesim';
+    accounts[currentUser] = acc;
+    saveAccounts(accounts);
+    fb.className = 'modal-feedback ok';
+    fb.textContent = 'MÁSCARA CARMESIM comprada e equipada!';
+    sfx.speedUp();
+    syncAccountUI();
+    renderShop();
+    renderVaultCategory(activeVaultCat);
   }
 
   function buyBarbinha() {
@@ -4319,7 +5858,7 @@
     const accounts = loadAccounts();
     if (!accounts[currentUser]) return;
     const acc = normalizeAccount(accounts[currentUser]);
-    if (fistId === 'punho_ardente' && !acc.owned.includes('punho_ardente')) return;
+    if ((fistId === 'punho_ardente' || fistId === 'punho_draconico') && !acc.owned.includes(fistId)) return;
     acc.equippedFist = fistId;
     accounts[currentUser] = acc;
     saveAccounts(accounts);
@@ -4327,6 +5866,37 @@
     renderShop();
     renderVaultCategory(activeVaultCat);
     sfx.coin();
+  }
+
+  function buyPunhoDraconico() {
+    const fb = document.getElementById('shopFeedback');
+    if (!currentUser) return;
+    const accounts = loadAccounts();
+    if (!accounts[currentUser]) return;
+    const acc = normalizeAccount(accounts[currentUser]);
+
+    if (acc.owned.includes('punho_draconico')) {
+      equipFist('punho_draconico');
+      return;
+    }
+    if (acc.coins < PUNHO_DRACONICO_PRICE) {
+      fb.className = 'modal-feedback';
+      fb.textContent = `Saldo insuficiente! Você precisa de ${PUNHO_DRACONICO_PRICE} moedas.`;
+      sfx.hit();
+      return;
+    }
+
+    acc.coins -= PUNHO_DRACONICO_PRICE;
+    acc.owned.push('punho_draconico');
+    acc.equippedFist = 'punho_draconico';
+    accounts[currentUser] = acc;
+    saveAccounts(accounts);
+    fb.className = 'modal-feedback ok';
+    fb.textContent = 'Punho Dracônico comprado e equipado!';
+    sfx.speedUp();
+    syncAccountUI();
+    renderShop();
+    renderVaultCategory(activeVaultCat);
   }
 
   function buyPunhoArdente() {
@@ -4408,6 +5978,17 @@
       fistAction = `<button class="item-btn equip" id="equipFistShopBtn" type="button">ADQUIRIDO • EQUIPAR</button>`;
     }
 
+    const ownedDracon = acc ? acc.owned.includes('punho_draconico') : false;
+    const eqDracon = acc ? acc.equippedFist === 'punho_draconico' : false;
+    let draconAction = '';
+    if (!ownedDracon) {
+      draconAction = `<button class="item-btn buy" id="buyDraconicoBtn" type="button">COMPRAR (🪙 ${PUNHO_DRACONICO_PRICE})</button>`;
+    } else if (eqDracon) {
+      draconAction = `<button class="item-btn equipped-btn" type="button" disabled>EQUIPADO</button>`;
+    } else {
+      draconAction = `<button class="item-btn equip" id="equipDraconicoShopBtn" type="button">ADQUIRIDO • EQUIPAR</button>`;
+    }
+
     const ownedBarbinha = acc ? acc.owned.includes('barbinha_velho') : false;
     const eqBarbinha = acc ? acc.equippedMask === 'barbinha_velho' : false;
     let barbinhaAction = '';
@@ -4417,6 +5998,17 @@
       barbinhaAction = `<button class="item-btn equipped-btn" type="button" disabled>EQUIPADO</button>`;
     } else {
       barbinhaAction = `<button class="item-btn equip" id="equipBarbinhaShopBtn" type="button">ADQUIRIDO • EQUIPAR</button>`;
+    }
+
+    const ownedCarm = acc ? acc.owned.includes('mascara_carmesim') : false;
+    const eqCarm = acc ? acc.equippedMask === 'mascara_carmesim' : false;
+    let carmAction = '';
+    if (!ownedCarm) {
+      carmAction = `<button class="item-btn buy" id="buyCarmesimBtn" type="button">COMPRAR (🪙 ${CARMESIM_PRICE})</button>`;
+    } else if (eqCarm) {
+      carmAction = `<button class="item-btn equipped-btn" type="button" disabled>EQUIPADO</button>`;
+    } else {
+      carmAction = `<button class="item-btn equip" id="equipCarmesimShopBtn" type="button">ADQUIRIDO • EQUIPAR</button>`;
     }
 
     const ownedCamisa = acc ? acc.owned.includes('camisa_azul') : false;
@@ -4485,12 +6077,28 @@
           <div class="item-actions">${fistAction}</div>
         </div>
       </div>
+      <div class="item-card ${eqDracon ? 'equipped' : ''}">
+        <div class="item-thumb">${PUNHO_DRACONICO_SVG}</div>
+        <div class="item-info">
+          <div class="item-name">Punho Dracônico</div>
+          <div class="item-desc">Aura azul-ouro cósmica com garras de cristal e energia brilhante</div>
+          <div class="item-actions">${draconAction}</div>
+        </div>
+      </div>
       <div class="item-card ${eqBarbinha ? 'equipped' : ''}">
         <div class="item-thumb">${BARBINHA_SVG}</div>
         <div class="item-info">
           <div class="item-name">BARBINHA DI VELHO</div>
           <div class="item-desc">Barba branca cheia com óculos redondos pretos</div>
           <div class="item-actions">${barbinhaAction}</div>
+        </div>
+      </div>
+      <div class="item-card ${eqCarm ? 'equipped' : ''}">
+        <div class="item-thumb">${CARMESIM_SVG}</div>
+        <div class="item-info">
+          <div class="item-name">MÁSCARA CARMESIM</div>
+          <div class="item-desc">Tecido carmesim sobre os olhos com um cristal verde</div>
+          <div class="item-actions">${carmAction}</div>
         </div>
       </div>
       <div class="item-card ${eqCamisa ? 'equipped' : ''}">
@@ -4535,10 +6143,18 @@
     if (buyFistBtn) buyFistBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); buyPunhoArdente(); });
     const eqFistBtn = document.getElementById('equipFistShopBtn');
     if (eqFistBtn) eqFistBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipFist('punho_ardente'); });
+    const buyDracBtn = document.getElementById('buyDraconicoBtn');
+    if (buyDracBtn) buyDracBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); buyPunhoDraconico(); });
+    const eqDracBtn = document.getElementById('equipDraconicoShopBtn');
+    if (eqDracBtn) eqDracBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipFist('punho_draconico'); });
     const buyBarbBtn = document.getElementById('buyBarbinhaBtn');
     if (buyBarbBtn) buyBarbBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); buyBarbinha(); });
     const eqBarbBtn = document.getElementById('equipBarbinhaShopBtn');
     if (eqBarbBtn) eqBarbBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipMask('barbinha_velho'); });
+    const buyCarmBtn = document.getElementById('buyCarmesimBtn');
+    if (buyCarmBtn) buyCarmBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); buyCarmesim(); });
+    const eqCarmBtn = document.getElementById('equipCarmesimShopBtn');
+    if (eqCarmBtn) eqCarmBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipMask('mascara_carmesim'); });
     const buyCamBtn = document.getElementById('buyCamisaBtn');
     if (buyCamBtn) buyCamBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); buyCamisa(); });
     const eqCamBtn = document.getElementById('equipCamisaShopBtn');
@@ -4563,11 +6179,11 @@
     if (!acc) { box.innerHTML = ''; return; }
     const slots = [
       acc.equippedHair === 'sombra_roxa' ? SOMBRA_ROXA_SVG : (acc.equippedHair === 'default' ? DEFAULT_HAIR_SVG : ''),
-      acc.equippedMask === 'barbinha_velho' ? BARBINHA_SVG : '',
+      acc.equippedMask === 'barbinha_velho' ? BARBINHA_SVG : (acc.equippedMask === 'mascara_carmesim' ? CARMESIM_SVG : ''),
       acc.equippedShirt === 'camisa_azul' ? CAMISA_SVG : '',
       acc.equippedPants === 'calca_baggy' ? CALCA_BAGGY_SVG : (acc.equippedPants === 'calca_angelical' ? CALCA_ANGELICAL_SVG : (acc.equippedPants === 'default' ? DEFAULT_PANTS_SVG : '')),
       acc.equippedShoes === 'chinelo' ? CHINELO_SVG : '',
-      acc.equippedFist === 'punho_ardente' ? PUNHO_ARDENTE_SVG : (acc.equippedFist === 'default' ? DEFAULT_FIST_SVG : ''),
+      acc.equippedFist === 'punho_ardente' ? PUNHO_ARDENTE_SVG : (acc.equippedFist === 'punho_draconico' ? PUNHO_DRACONICO_SVG : (acc.equippedFist === 'default' ? DEFAULT_FIST_SVG : '')),
       acc.equippedHat === 'bone_f' ? BONE_SVG : ''
     ];
     box.innerHTML = slots.map(svg => `<div class="ff-slot">${svg || '<span class="ff-slot-empty">+</span>'}</div>`).join('');
@@ -4790,6 +6406,7 @@
 
     if (cat === 'mascaras') {
       const ownedBarb = acc ? acc.owned.includes('barbinha_velho') : false;
+      const ownedCarmV = acc ? acc.owned.includes('mascara_carmesim') : false;
       const equippedMask = acc ? acc.equippedMask : 'none';
 
       let html = `
@@ -4822,17 +6439,36 @@
           </div>`;
       }
 
+      if (ownedCarmV) {
+        html += `
+          <div class="item-card ${equippedMask === 'mascara_carmesim' ? 'equipped' : ''}">
+            <div class="item-thumb">${CARMESIM_SVG}</div>
+            <div class="item-info">
+              <div class="item-name">MÁSCARA CARMESIM</div>
+              <div class="item-desc">Tecido carmesim sobre os olhos com um cristal verde</div>
+              <div class="item-actions">
+                ${equippedMask === 'mascara_carmesim'
+                  ? '<button class="item-btn equipped-btn" type="button" disabled>EQUIPADO</button>'
+                  : '<button class="item-btn equip" id="equipCarmesimVaultBtn" type="button">EQUIPAR</button>'}
+              </div>
+            </div>
+          </div>`;
+      }
+
       grid.innerHTML = html;
       const noMaskBtn = document.getElementById('equipNoMaskBtn');
       if (noMaskBtn) noMaskBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipMask('none'); });
       const barbVBtn = document.getElementById('equipBarbinhaVaultBtn');
       if (barbVBtn) barbVBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipMask('barbinha_velho'); });
+      const carmVBtn = document.getElementById('equipCarmesimVaultBtn');
+      if (carmVBtn) carmVBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipMask('mascara_carmesim'); });
       return;
     }
 
     if (cat === 'punhos') {
       const ownedFist = acc ? acc.owned.includes('punho_ardente') : false;
       const equippedFist = acc ? acc.equippedFist : 'default';
+      const ownedDracon = acc ? acc.owned.includes('punho_draconico') : false;
 
       let html = `
         <div class="item-card ${equippedFist === 'default' ? 'equipped' : ''}">
@@ -4864,11 +6500,29 @@
           </div>`;
       }
 
+      if (ownedDracon) {
+        html += `
+          <div class="item-card ${equippedFist === 'punho_draconico' ? 'equipped' : ''}">
+            <div class="item-thumb">${PUNHO_DRACONICO_SVG}</div>
+            <div class="item-info">
+              <div class="item-name">Punho Dracônico</div>
+              <div class="item-desc">Aura azul-ouro cósmica com garras de cristal e energia brilhante</div>
+              <div class="item-actions">
+                ${equippedFist === 'punho_draconico'
+                  ? '<button class="item-btn equipped-btn" type="button" disabled>EQUIPADO</button>'
+                  : '<button class="item-btn equip" id="equipDraconicoVaultBtn" type="button">EQUIPAR</button>'}
+              </div>
+            </div>
+          </div>`;
+      }
+
       grid.innerHTML = html;
       const defFBtn = document.getElementById('equipDefaultFistBtn');
       if (defFBtn) defFBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipFist('default'); });
       const fistVBtn = document.getElementById('equipFistVaultBtn');
       if (fistVBtn) fistVBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipFist('punho_ardente'); });
+      const draconVBtn = document.getElementById('equipDraconicoVaultBtn');
+      if (draconVBtn) draconVBtn.addEventListener('click', (e) => { e.stopPropagation(); initAudio(); equipFist('punho_draconico'); });
       return;
     }
 
@@ -4977,7 +6631,162 @@
     lobbyOverlay.classList.remove('hidden');
   });
 
-  // Exportar conta para arquivo .json com seletor de arquivos ("Salvar como...") e fallback automático
+  // ZIP protegido por senha (WinZip AES-256, formato AE-2), gerado e lido no próprio navegador
+  const ZIP_PASSWORD = '6826L';
+  const zipEnc = new TextEncoder();
+  function zipBytesConcat(parts) {
+    let len = 0;
+    parts.forEach(p => { len += p.length; });
+    const out = new Uint8Array(len);
+    let off = 0;
+    parts.forEach(p => { out.set(p, off); off += p.length; });
+    return out;
+  }
+  function zipU16(n) { return [n & 255, (n >> 8) & 255]; }
+  function zipU32(n) { return [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]; }
+  async function zipDeriveKeys(salt) {
+    const base = await crypto.subtle.importKey('raw', zipEnc.encode(ZIP_PASSWORD), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: 1000, hash: 'SHA-1' }, base, 66 * 8
+    );
+    const m = new Uint8Array(bits);
+    return { encKey: m.slice(0, 32), authKey: m.slice(32, 64), verifier: m.slice(64, 66) };
+  }
+  // Cifra em modo CTR com contador little-endian começando em 1 (padrão WinZip)
+  async function zipCtrXor(rawKey, data) {
+    const k = await crypto.subtle.importKey('raw', rawKey, 'AES-CBC', false, ['encrypt']);
+    const out = new Uint8Array(data.length);
+    const counter = new Uint8Array(16);
+    counter[0] = 1;
+    for (let off = 0; off < data.length; off += 16) {
+      const enc = await crypto.subtle.encrypt({ name: 'AES-CBC', iv: new Uint8Array(16) }, k, counter.slice());
+      const ks = new Uint8Array(enc).slice(0, 16);
+      const n = Math.min(16, data.length - off);
+      for (let i = 0; i < n; i++) out[off + i] = data[off + i] ^ ks[i];
+      for (let i = 0; i < 16; i++) { counter[i] = (counter[i] + 1) & 255; if (counter[i] !== 0) break; }
+    }
+    return out;
+  }
+  async function zipHmacTag(authKey, cipher) {
+    const key = await crypto.subtle.importKey('raw', authKey, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    return new Uint8Array(await crypto.subtle.sign('HMAC', key, cipher)).slice(0, 10);
+  }
+  async function buildEncryptedZip(entryName, contentBytes) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const { encKey, authKey, verifier } = await zipDeriveKeys(salt);
+    const cipher = await zipCtrXor(encKey, contentBytes);
+    const mac = await zipHmacTag(authKey, cipher);
+    const entryData = zipBytesConcat([salt, verifier, cipher, mac]);
+    const nameBytes = zipEnc.encode(entryName);
+    // Extra field AE-2: id 0x9901, tamanho 7, versão 2, "AE", AES-256, método interno 0 (sem compressão)
+    const extra = new Uint8Array([0x01, 0x99, 7, 0, 2, 0, 0x41, 0x45, 3, 0, 0]);
+    const dosTime = 0, dosDate = 0x21; // 01/01/1980
+    const local = zipBytesConcat([
+      new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+      new Uint8Array(zipU16(51)), new Uint8Array(zipU16(1)), new Uint8Array(zipU16(99)),
+      new Uint8Array(zipU16(dosTime)), new Uint8Array(zipU16(dosDate)),
+      new Uint8Array(zipU32(0)),
+      new Uint8Array(zipU32(entryData.length)), new Uint8Array(zipU32(contentBytes.length)),
+      new Uint8Array(zipU16(nameBytes.length)), new Uint8Array(zipU16(extra.length)),
+      nameBytes, extra, entryData
+    ]);
+    const central = zipBytesConcat([
+      new Uint8Array([0x50, 0x4b, 0x01, 0x02]),
+      new Uint8Array(zipU16(51)), new Uint8Array(zipU16(51)), new Uint8Array(zipU16(1)),
+      new Uint8Array(zipU16(99)), new Uint8Array(zipU16(dosTime)), new Uint8Array(zipU16(dosDate)),
+      new Uint8Array(zipU32(0)),
+      new Uint8Array(zipU32(entryData.length)), new Uint8Array(zipU32(contentBytes.length)),
+      new Uint8Array(zipU16(nameBytes.length)), new Uint8Array(zipU16(extra.length)),
+      new Uint8Array(zipU16(0)), new Uint8Array(zipU16(0)), new Uint8Array(zipU16(0)),
+      new Uint8Array(zipU32(0)), new Uint8Array(zipU32(0)),
+      nameBytes, extra
+    ]);
+    const eocd = zipBytesConcat([
+      new Uint8Array([0x50, 0x4b, 0x05, 0x06]),
+      new Uint8Array(zipU16(0)), new Uint8Array(zipU16(0)),
+      new Uint8Array(zipU16(1)), new Uint8Array(zipU16(1)),
+      new Uint8Array(zipU32(central.length)), new Uint8Array(zipU32(local.length)),
+      new Uint8Array(zipU16(0))
+    ]);
+    return zipBytesConcat([local, central, eocd]);
+  }
+  // Lê o ZIP com senha, confere a senha e a integridade (HMAC) e devolve o conteúdo
+  async function readEncryptedZip(buf) {
+    const b = new Uint8Array(buf);
+    const dv = new DataView(buf);
+    if (b.length < 30 || dv.getUint32(0, true) !== 0x04034b50) throw new Error('Não é um ZIP');
+    const flags = dv.getUint16(6, true);
+    const method = dv.getUint16(8, true);
+    if (!(flags & 1) || method !== 99) throw new Error('ZIP sem senha AES');
+    const compSize = dv.getUint32(18, true);
+    const nameLen = dv.getUint16(26, true);
+    const extraLen = dv.getUint16(28, true);
+    const start = 30 + nameLen + extraLen;
+    const entry = b.slice(start, start + compSize);
+    if (entry.length < 28) throw new Error('ZIP corrompido');
+    const salt = entry.slice(0, 16);
+    const pwv = entry.slice(16, 18);
+    const cipher = entry.slice(18, entry.length - 10);
+    const mac = entry.slice(entry.length - 10);
+    const { encKey, authKey, verifier } = await zipDeriveKeys(salt);
+    if (verifier[0] !== pwv[0] || verifier[1] !== pwv[1]) throw new Error('Senha incorreta');
+    const expected = await zipHmacTag(authKey, cipher);
+    let same = expected.length === mac.length;
+    for (let i = 0; same && i < mac.length; i++) if (expected[i] !== mac[i]) same = false;
+    if (!same) throw new Error('Arquivo alterado');
+    return await zipCtrXor(encKey, cipher);
+  }
+
+  // Criptografia do arquivo de conta (AES-GCM com chave derivada por PBKDF2)
+  const ACCOUNT_FILE_PASSWORD = '6826L';
+  const ACCOUNT_FILE_MARK = 'firedast_enc';
+  function bytesToB64(buf) {
+    const u = new Uint8Array(buf);
+    let str = '';
+    for (let i = 0; i < u.length; i++) str += String.fromCharCode(u[i]);
+    return btoa(str);
+  }
+  function b64ToBytes(b64) {
+    const str = atob(b64);
+    const u = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) u[i] = str.charCodeAt(i);
+    return u;
+  }
+  async function deriveAccountKey(salt, password) {
+    const baseKey = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']
+    );
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+  async function encryptAccountPayload(payload) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveAccountKey(salt, ACCOUNT_FILE_PASSWORD);
+    const plain = new TextEncoder().encode(JSON.stringify(payload));
+    const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain);
+    return {
+      [ACCOUNT_FILE_MARK]: 1,
+      game: 'FIRE DAST 3D',
+      salt: bytesToB64(salt),
+      iv: bytesToB64(iv),
+      data: bytesToB64(cipher)
+    };
+  }
+  async function decryptAccountPayload(box, password) {
+    const key = await deriveAccountKey(b64ToBytes(box.salt), password);
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: b64ToBytes(box.iv) }, key, b64ToBytes(box.data)
+    );
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  // Exportar conta para .zip protegido por senha (abre só com a senha) com seletor de arquivos e fallback automático
   async function exportCurrentAccount() {
     const acc = getCurrentAccount();
     const fb = document.getElementById('settingsFeedback');
@@ -5006,9 +6815,18 @@
       equippedShoes: acc.equippedShoes,
       equippedHat: acc.equippedHat
     };
-    const jsonStr = JSON.stringify(payload, null, 2);
     const safeNick = currentUser.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filename = `firedast_conta_${safeNick}.json`;
+    const innerName = `firedast_conta_${safeNick}.json`;
+    const filename = `firedast_conta_${safeNick}.zip`;
+    let zipBytes;
+    try {
+      zipBytes = await buildEncryptedZip(innerName, zipEnc.encode(JSON.stringify(payload, null, 2)));
+    } catch (_) {
+      fb.className = 'modal-feedback';
+      fb.textContent = 'Não foi possível criar o arquivo protegido. Abra o jogo por https ou pelo próprio arquivo.';
+      sfx.hit();
+      return;
+    }
 
     // 1. Tenta abrir o seletor de arquivos ("Salvar como...") via File System Access API
     if (typeof window.showSaveFilePicker === 'function') {
@@ -5017,13 +6835,13 @@
           suggestedName: filename,
           types: [
             {
-              description: 'Conta FIRE DAST (.json)',
-              accept: { 'application/json': ['.json'] }
+              description: 'Conta FIRE DAST (.zip)',
+              accept: { 'application/zip': ['.zip'] }
             }
           ]
         });
         const writable = await handle.createWritable();
-        await writable.write(jsonStr);
+        await writable.write(zipBytes);
         await writable.close();
         fb.className = 'modal-feedback ok';
         fb.textContent = `Conta salva em ${handle.name || filename}!`;
@@ -5039,7 +6857,7 @@
 
     // 2. Fallback automático: download tradicional via Blob + fallback data: URI
     try {
-      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const blob = new Blob([zipBytes], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -5055,7 +6873,7 @@
       sfx.coin();
     } catch (_) {
       try {
-        const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(jsonStr);
+        const dataUri = 'data:application/zip;base64,' + bytesToB64(zipBytes);
         const a = document.createElement('a');
         a.href = dataUri;
         a.setAttribute('download', filename);
@@ -5089,9 +6907,23 @@
     const errEl = isAuthOpen ? document.getElementById('authError') : document.getElementById('settingsFeedback');
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
-        const data = JSON.parse(String(reader.result || ''));
+        const rawBuf = reader.result || new ArrayBuffer(0);
+        const head = rawBuf.byteLength >= 2 ? new Uint8Array(rawBuf, 0, 2) : null;
+        const isZip = !!head && head[0] === 0x50 && head[1] === 0x4b;
+        const text = isZip
+          ? new TextDecoder().decode(await readEncryptedZip(rawBuf))
+          : new TextDecoder().decode(rawBuf);
+        let data = JSON.parse(text);
+        if (data && typeof data === 'object' && data[ACCOUNT_FILE_MARK]) {
+          const typed = window.prompt('Digite a senha para abrir o arquivo da conta:');
+          if (typed === null) throw new Error('Senha cancelada');
+          data = await decryptAccountPayload(data, typed);
+        }
+        if (data && typeof data === 'object' && data[ACCOUNT_FILE_MARK]) {
+          data = await decryptAccountPayload(data);
+        }
         if (
           !data ||
           typeof data !== 'object' ||
@@ -5144,7 +6976,7 @@
         sfx.speedUp();
       } catch (_) {
         errEl.className = isAuthOpen ? 'auth-error' : 'modal-feedback';
-        errEl.textContent = 'Arquivo inválido! Selecione um .json de conta do FIRE DAST 3D.';
+        errEl.textContent = 'Arquivo inválido ou senha incorreta! Selecione o .zip ou .json da conta do FIRE DAST 3D.';
         sfx.hit();
       }
     };
@@ -5153,7 +6985,7 @@
       errEl.textContent = 'Não foi possível ler o arquivo selecionado.';
       sfx.hit();
     };
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   });
 
   function logoutAccount() {
@@ -5278,13 +7110,28 @@
     const acc = getCurrentAccount();
     if (!acc || !acc.uid) return;
     const url = `${RANKING_DB_URL}/${rankingPath(gameMode)}/${acc.uid}.json`;
+    const profile = {
+      nick: currentUser,
+      uid: acc.uid,
+      verified: acc.verified === true,
+      avatar: acc.equippedAvatar || '',
+      banner: acc.equippedBanner || ''
+    };
     try {
       const cur = await (await fetch(url)).json();
-      if (cur && typeof cur.seconds === 'number' && cur.seconds >= seconds) return;
+      if (cur && typeof cur.seconds === 'number' && cur.seconds >= seconds) {
+        // O recorde não muda, mas foto, banner e selo podem ter mudado
+        await fetch(url, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(profile)
+        });
+        return;
+      }
       await fetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nick: currentUser, seconds: Math.round(seconds * 10) / 10, date: Date.now() })
+        body: JSON.stringify(Object.assign({}, profile, { seconds: Math.round(seconds * 10) / 10, date: Date.now() }))
       });
     } catch (_) { /* sem conexão: o recorde local continua salvo */ }
   }
@@ -5294,6 +7141,11 @@
     rankingViewMode = mode;
     document.getElementById('rankNormalTab').classList.toggle('active', mode === 'normal');
     document.getElementById('rankNoCoinTab').classList.toggle('active', mode === 'nocoin');
+  }
+
+  let rankingRows = {};
+  function escapeHtml(v) {
+    return String(v).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
   }
 
   async function openRanking() {
@@ -5314,22 +7166,45 @@
       if (!res.ok || (data && typeof data === 'object' && data.error)) {
         throw new Error(data && data.error ? data.error : 'HTTP ' + res.status);
       }
-      const rows = Object.values(data || {}).filter(r => r && typeof r.seconds === 'number').sort((a, b) => b.seconds - a.seconds);
+      const rows = Object.entries(data || {})
+        .map(([uid, r]) => Object.assign({}, r, { uid: (r && r.uid) || uid }))
+        .filter(r => r && typeof r.seconds === 'number')
+        .sort((a, b) => b.seconds - a.seconds);
       if (!rows.length) {
         rankingList.innerHTML = '<div class="profile-shop-empty">Ninguém no ranking ainda.</div>';
         return;
       }
       const me = currentUser;
-      rankingList.innerHTML = rows.map((r, i) => `
-        <div class="ranking-row${r.nick === me ? ' me' : ''}">
+      const badgeSrc = document.getElementById('verifiedBadge').src;
+      rankingRows = {};
+      rankingList.innerHTML = rows.map((r, i) => {
+        rankingRows[r.uid] = r;
+        const bItem = r.banner ? findProfileItem(r.banner) : null;
+        const aItem = r.avatar ? findProfileItem(r.avatar) : null;
+        const rowBg = bItem ? `background-image: linear-gradient(rgba(7,20,38,.72), rgba(7,20,38,.72)), url("${bItem.src}");` : '';
+        const avBg = aItem ? `background-image: url("${aItem.src}");` : '';
+        return `
+        <div class="ranking-row${r.nick === me ? ' me' : ''}" data-uid="${escapeHtml(r.uid)}" style="${rowBg}">
           <span class="ranking-pos">${i + 1}º</span>
-          <span class="ranking-nick">${r.nick}</span>
+          <span class="ranking-avatar" style="${avBg}">${aItem ? '' : '👤'}</span>
+          <span class="ranking-nick">${escapeHtml(r.nick)}</span>
+          ${r.verified ? `<img class="verified-badge" src="${badgeSrc}" alt="Verificado">` : ''}
           <span class="ranking-time">${formatRunTime(r.seconds)}</span>
-        </div>`).join('');
+        </div>`;
+      }).join('');
     } catch (err) {
       rankingList.innerHTML = '<div class="profile-shop-empty">Não foi possível carregar o ranking.<br><small>' + String(err && err.message || err) + '</small></div>';
     }
   }
+
+  rankingList.addEventListener('click', (e) => {
+    const row = e.target.closest('.ranking-row');
+    if (!row || !rankingRows[row.dataset.uid]) return;
+    e.stopPropagation();
+    initAudio();
+    sfx.lane();
+    openPublicProfile(rankingRows[row.dataset.uid]);
+  });
 
   rankingBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -5369,6 +7244,31 @@
     document.getElementById('profileCoins').textContent = acc.coins;
     document.getElementById('profileBest').textContent = acc.best;
     document.getElementById('profileUid').textContent = formatUid(acc.uid) || '-';
+    document.getElementById('profileBestUnit').textContent = 'm';
+    document.getElementById('profileCopyBtn').classList.remove('hidden');
+    profileFeedback.textContent = '';
+    profileModal.classList.remove('hidden');
+  }
+
+  // Perfil de outra pessoa, aberto pelo ranking: sem moedas nem ID copiável
+  function openPublicProfile(r) {
+    settingsModal.classList.add('hidden');
+    vaultModal.classList.add('hidden');
+    shopModal.classList.add('hidden');
+    rankingModal.classList.add('hidden');
+    document.getElementById('profileNick').textContent = r.nick;
+    const bItem = r.banner ? findProfileItem(r.banner) : null;
+    const aItem = r.avatar ? findProfileItem(r.avatar) : null;
+    document.getElementById('profileBanner').style.backgroundImage = bItem ? `url("${bItem.src}")` : '';
+    document.getElementById('profileAvatar').style.backgroundImage = aItem ? `url("${aItem.src}")` : '';
+    const badge = document.getElementById('profileVerifiedBadge');
+    badge.src = document.getElementById('verifiedBadge').src;
+    badge.classList.toggle('hidden', !r.verified);
+    document.getElementById('profileCoins').textContent = '-';
+    document.getElementById('profileBest').textContent = formatRunTime(r.seconds);
+    document.getElementById('profileBestUnit').textContent = '';
+    document.getElementById('profileUid').textContent = formatUid(r.uid) || '-';
+    document.getElementById('profileCopyBtn').classList.add('hidden');
     profileFeedback.textContent = '';
     profileModal.classList.remove('hidden');
   }
@@ -5561,29 +7461,78 @@
     copPhase += dt * (speed * (copMode === 'away' ? 0.42 : 0.56));
     const s = Math.sin(copPhase);
     const c = Math.cos(copPhase);
-    const duckOffset = copDuckT > 0 ? -0.48 : 0;
     const away = copMode === 'away';
-    const lean = copDuckT > 0 ? 0.65 : (away ? 0.1 : 0.24);
-    copBody.rotation.x = lerpAngle(copBody.rotation.x, lean + Math.cos(copPhase * 2) * 0.03, blend);
-    copBody.rotation.y = lerpAngle(copBody.rotation.y, Math.PI + s * 0.08, blend);
-    copBody.rotation.z = lerpAngle(copBody.rotation.z, s * 0.04, blend);
-    copBody.position.y = 1.05 + duckOffset + Math.abs(c) * (away ? 0.07 : 0.14);
-    // Pernas: a da frente estica, a de trás dobra no recuo
-    const front = s, back = -s;
-    CJ.hipL.rotation.x = lerpAngle(CJ.hipL.rotation.x, front * 0.95, blend);
-    CJ.hipR.rotation.x = lerpAngle(CJ.hipR.rotation.x, back * 0.95, blend);
-    CJ.kneeL.rotation.x = lerpAngle(CJ.kneeL.rotation.x, 0.18 + Math.max(0, back) * 1.25, blend);
-    CJ.kneeR.rotation.x = lerpAngle(CJ.kneeR.rotation.x, 0.18 + Math.max(0, front) * 1.25, blend);
-    // Braços em oposição às pernas, com cotovelos dobrados
-    CJ.shL.rotation.x = lerpAngle(CJ.shL.rotation.x, back * 0.95 - 0.1, blend);
-    CJ.shR.rotation.x = lerpAngle(CJ.shR.rotation.x, front * 0.95 - 0.35, blend);
-    CJ.elL.rotation.x = lerpAngle(CJ.elL.rotation.x, -1.25 + Math.max(0, back) * 0.25, blend);
-    CJ.elR.rotation.x = lerpAngle(CJ.elR.rotation.x, -1.35 + Math.max(0, front) * 0.25, blend);
-    // Tronco gira e cabeça balança
-    CJ.waist.rotation.y = lerpAngle(CJ.waist.rotation.y, -s * 0.18, blend);
-    CJ.waist.rotation.z = lerpAngle(CJ.waist.rotation.z, s * 0.05, blend);
-    CJ.neck.rotation.x = lerpAngle(CJ.neck.rotation.x, -0.12 + Math.abs(s) * 0.05, blend);
-    CJ.neck.rotation.y = lerpAngle(CJ.neck.rotation.y, s * 0.08, blend);
+    const amp = away ? 0.8 : 1;
+    const stride = s * amp;
+    const bounce = Math.abs(c);
+    const duckOffset = copDuckT > 0 ? -0.48 : 0;
+    const lean = copDuckT > 0 ? 0.65 : (away ? 0.1 : 0.18);
+
+    // Limpar o suor (só na perseguição): a cada 5,2 s para de correr por ~2 s e passa a mão na testa
+    copSweatClock += dt;
+    const wiping = !away && copDuckT <= 0 && (copSweatClock % 5.2) > 3.2;
+    if (wiping) copWipePhase += dt * 4.8;
+    const sweep = Math.sin(copWipePhase);
+
+    // Corpo quicando com a barriga
+    copBody.position.y = 1.02 + duckOffset + bounce * (away ? 0.07 : 0.18);
+    copBody.rotation.x = lerpAngle(copBody.rotation.x, lean, blend);
+    copBody.rotation.y = lerpAngle(copBody.rotation.y, Math.PI, blend);
+    copBody.rotation.z = lerpAngle(copBody.rotation.z, 0, blend);
+
+    // Pernas: passada pesada
+    CJ.hipL.rotation.x = lerpAngle(CJ.hipL.rotation.x, stride * 0.72, blend);
+    CJ.kneeL.rotation.x = lerpAngle(CJ.kneeL.rotation.x, Math.max(0, -stride) * 0.92 + 0.14, blend);
+    CJ.ankleL.rotation.x = lerpAngle(CJ.ankleL.rotation.x, -stride * 0.22, blend);
+    CJ.hipR.rotation.x = lerpAngle(CJ.hipR.rotation.x, -stride * 0.72, blend);
+    CJ.kneeR.rotation.x = lerpAngle(CJ.kneeR.rotation.x, Math.max(0, stride) * 0.92 + 0.14, blend);
+    CJ.ankleR.rotation.x = lerpAngle(CJ.ankleR.rotation.x, stride * 0.22, blend);
+
+    // Braço esquerdo balança; o direito balança ou limpa o suor
+    CJ.shL.rotation.x = lerpAngle(CJ.shL.rotation.x, -stride * 0.82, blend);
+    CJ.shL.rotation.z = lerpAngle(CJ.shL.rotation.z, -0.22, blend);
+    CJ.elL.rotation.x = lerpAngle(CJ.elL.rotation.x, -0.98, blend);
+    if (wiping) {
+      CJ.shR.rotation.x = lerpAngle(CJ.shR.rotation.x, -2.25, blend);
+      CJ.shR.rotation.y = lerpAngle(CJ.shR.rotation.y, -0.38 + sweep * 0.34, blend);
+      CJ.shR.rotation.z = lerpAngle(CJ.shR.rotation.z, 0.30 + sweep * 0.18, blend);
+      CJ.elR.rotation.x = lerpAngle(CJ.elR.rotation.x, -1.32 + Math.abs(sweep) * 0.14, blend);
+    } else {
+      CJ.shR.rotation.x = lerpAngle(CJ.shR.rotation.x, stride * 0.82, blend);
+      CJ.shR.rotation.y = lerpAngle(CJ.shR.rotation.y, 0, blend);
+      CJ.shR.rotation.z = lerpAngle(CJ.shR.rotation.z, 0.22, blend);
+      CJ.elR.rotation.x = lerpAngle(CJ.elR.rotation.x, -0.98, blend);
+    }
+
+    // Tronco e cabeça
+    CJ.waist.rotation.y = lerpAngle(CJ.waist.rotation.y, stride * 0.16, blend);
+    let neckX = -0.10 + Math.sin(copPhase * 2) * 0.04;
+    let neckY = 0;
+    let neckZ = stride * 0.06;
+    if (wiping) {
+      neckY = -0.12 - sweep * 0.14;
+      neckZ = 0.08 + sweep * 0.05;
+    }
+    CJ.neck.rotation.x = lerpAngle(CJ.neck.rotation.x, neckX, blend);
+    CJ.neck.rotation.y = lerpAngle(CJ.neck.rotation.y, neckY, blend);
+    CJ.neck.rotation.z = lerpAngle(CJ.neck.rotation.z, neckZ, blend);
+
+    // Suor: escorre na perseguição e jorra enquanto limpa a testa
+    let sweatRate = away ? 2 : 4.2;
+    let sweatBurst = false;
+    if (wiping) {
+      sweatRate = 11;
+      sweatBurst = true;
+      copBurstT -= dt;
+      if (copBurstT <= 0 && Math.abs(sweep) > 0.78) {
+        copRig.spawnSweatDrop(sweep > 0 ? 1 : -1, true);
+        copRig.spawnSweatDrop(sweep > 0 ? 1 : -1, true);
+        copBurstT = 0.24;
+      }
+    } else {
+      copBurstT = 0;
+    }
+    copRig.updateSweat(dt, sweatRate, sweatBurst);
   }
 
   // =========================================================
@@ -5618,20 +7567,32 @@
     return h;
   }
 
+  // Checa se o trecho percorrido no frame (prev -> cur) cruza a janela [-w, w].
+  // Evita que objetos rápidos atravessem a janela sem bater.
+  function sweptOver(prev, cur, w) {
+    return Math.max(prev, cur) > -w && Math.min(prev, cur) < w;
+  }
+
   // Colisão com trem. Bater de frente (já estava na faixa quando o trem chegou) mata na hora.
   // Bater de lado (entrou na faixa do trem) rebate o jogador para a faixa anterior, deixa tonto por 4 s
   // e faz barulho de ferro. Outra batida de lado durante esse tempo também mata.
   function trainHit(e) {
-    if (lastFrameLane === e.lane) return true;
+    // Já estava sobreposto ao obstáculo no frame anterior: batida de frente, morre
+    if (e.wasOverlap && !e.bumpHold) return true;
+    // Já bateu de lado e ainda está saindo do obstáculo: não conta de novo
     if (e.bumpHold) return false;
-    e.bumpHold = true;
+    // Bateu de lado de novo enquanto estava tonto: morre
     if (stunT > 0) return true;
+    // Bateu de lado: marca o obstáculo, encosta na lateral dele e volta para a faixa anterior, tonto por 4 s
+    e.bumpHold = true;
+    const side = Math.sign(playerX - LANE_X[e.lane]) || -1;
+    playerX = LANE_X[e.lane] + side * OBST_W;
     laneIdx = lastFrameLane;
     stunT = 4;
     copRoot.visible = true;
     cleanRunTimer = 0;
     sfx.clang();
-    showToast('BATEU NO TREM! Cuidado!', 1800);
+    showToast(e.type === 'bus' ? 'BATEU NO TREM! Cuidado!' : 'BATEU NA PLACA! Cuidado!', 1800);
     return false;
   }
 
@@ -5646,6 +7607,7 @@
       f.scale.set(1 + 0.12 * Math.sin(nowSec * 23 + ph), 1 + 0.3 * Math.sin(nowSec * 17 + ph), 1 + 0.08 * Math.sin(nowSec * 19 + ph));
     });
     fistGlows.forEach(gl => gl.scale.setScalar(1 + 0.1 * Math.sin(nowSec * 7 + gl.userData.ph)));
+    dragonFx.forEach(fx => fx(nowSec));
     fistSparks.forEach(sp => {
       const u = sp.userData;
       const t = (nowSec * 0.9 + u.ph) % 1;
@@ -5767,6 +7729,19 @@
           });
         }
       }
+      if (dragonTrailOn && state === 'playing') {
+        dragonTrailTimer -= dt;
+        if (dragonTrailTimer <= 0) {
+          dragonTrailTimer = 0.03;
+          fistRigs.forEach(r => {
+            if (!r.dragonGroup.visible) return;
+            r.dragonGroup.getWorldPosition(dragonTrailV);
+            spawnDragonTrailPiece(dragonTrailV.x, dragonTrailV.y, dragonTrailV.z);
+            spawnDragonFlamePiece(dragonTrailV.x, dragonTrailV.y, dragonTrailV.z);
+            spawnDragonFlamePiece(dragonTrailV.x, dragonTrailV.y, dragonTrailV.z);
+          });
+        }
+      }
       shadow.position.y = -playerY + 0.02;
       const shScale = Math.max(0.45, 1 - playerY * 0.12);
       shadow.scale.set(shScale * 0.85, shScale * 0.55, 1);
@@ -5844,6 +7819,7 @@
 
       for (let i = entities.length - 1; i >= 0; i--) {
         const e = entities[i];
+        const prevZ = e.z;
         const moveSpeed = e.type === 'bus' ? (speed + (e.moving ? e.extraSpeed : 0)) : speed;
         if (e.ride) {
           // Moeda presa ao trem: segue a posição do trem (e some junto quando ele sai da pista)
@@ -5892,8 +7868,9 @@
         }
 
         const sameLane = Math.abs(playerX - LANE_X[e.lane]) < 0.98;
-        if (e.type === 'bus' && !sameLane) e.bumpHold = false;
-        if (sameLane) {
+        const overlapsObs = Math.abs(playerX - LANE_X[e.lane]) < OBST_W;
+        if (!overlapsObs) e.bumpHold = false;
+        if (sameLane || (e.type !== 'coin' && overlapsObs)) {
           if (e.type === 'coin' && e.z > -1.0 && e.z < 1.0 && Math.abs(playerY + 0.88 - e.mesh.position.y) < 1.75) {
             if (gameMode === 'nocoin') { endGame(); return; }
             coins += 1;
@@ -5902,11 +7879,11 @@
             scene.remove(e.mesh);
             entities.splice(i, 1);
             continue;
-          } else if (e.type === 'barrier' && e.z > -0.52 && e.z < 0.52 && playerY < 1.2) {
-            endGame(); return;
-          } else if (e.type === 'block' && e.z > -0.52 && e.z < 0.52 && slideT <= 0 && playerY < 3.1) {
-            endGame(); return;
-          } else if (e.type === 'bus' && !e.isRamp && e.z > -2.85 && e.z < 2.85 && playerY < BUS_ROOF_Y - 0.45) {
+          } else if (e.type === 'barrier' && sweptOver(prevZ, e.z, 0.52) && playerY < 1.2) {
+            if (trainHit(e)) { endGame(); return; }
+          } else if (e.type === 'block' && sweptOver(prevZ, e.z, 0.52) && slideT <= 0 && playerY < 3.1) {
+            if (trainHit(e)) { endGame(); return; }
+          } else if (e.type === 'bus' && !e.isRamp && sweptOver(prevZ, e.z, 3.1) && playerY < BUS_ROOF_Y - 0.45) {
             if (trainHit(e)) { endGame(); return; }
           } else if (e.type === 'bus' && e.isRamp) {
             const relZ = -e.z;
@@ -5919,6 +7896,7 @@
             }
           }
         }
+        e.wasOverlap = overlapsObs;
         if (e.z > 22) { if (e.type === 'bus') e.dead = true; scene.remove(e.mesh); entities.splice(i, 1); }
       }
 
@@ -5937,10 +7915,14 @@
       // A câmera só muda de altura quando o personagem pousa; no ar ela mantém a altura da última superfície
       if (playerY <= groundY + 0.15) camSurfaceY = groundY;
       const surfaceY = camSurfaceY;
-      const desiredCam = new T.Vector3(playerX * 0.45, 4.5 + surfaceY * 0.8, 9.6);
+      // Sobe a câmera quando o personagem está no ar ou no teto do trem, para ver os obstáculos seguintes
+      const roofLift = groundY > 0.5 ? 1.2 : 0;
+      const airLift = playerY > groundY + 0.3 ? Math.min(1.2, (playerY - groundY) * 0.4) : 0;
+      const lift = Math.max(roofLift, airLift);
+      const desiredCam = new T.Vector3(playerX * 0.45, 4.5 + surfaceY * 0.8 + lift, 9.6);
       camera.position.lerp(desiredCam, Math.min(1, dt * 6));
       if (stunT > 0) camera.position.x += Math.sin(nowSec * 11) * 0.12 * (stunT / 4);
-      camera.lookAt(playerX * 0.3, 1.5 + surfaceY * 0.6, -5.0);
+      camera.lookAt(playerX * 0.3, 1.5 + surfaceY * 0.6 + lift * 0.5, -5.0);
     } else if (state === 'gameover') {
       copRoot.visible = true;
       copDuckT = 0;
@@ -5972,6 +7954,7 @@
 
     updateDust(dt);
     updateFireTrail(dt);
+    updateDragonTrail(dt);
     animatePlayer(dt);
   }
 
