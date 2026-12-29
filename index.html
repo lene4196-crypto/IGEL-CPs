@@ -5754,7 +5754,8 @@
             const relZ = -e.z;
             const dxRamp = Math.abs(playerX - LANE_X[e.lane]);
             const bodyHit = dxRamp < 0.85 && relZ > -6.5 && relZ < 6.5 && playerY < 3.4 && groundY < 3.5;
-            const sideRampHit = dxRamp >= 0.2 && dxRamp < 1.15 && relZ > -16.0 && relZ < 16.0 && playerY < 3.4 && groundY < 3.5;
+            // Lado da rampa: só a parte central do trem bate de lado; as partes inclinadas são de passagem
+            const sideRampHit = dxRamp >= 0.2 && dxRamp < 1.15 && relZ > -6.5 && relZ < 6.5 && playerY < 3.4 && groundY < 3.5;
             if (bodyHit || sideRampHit) {
               if (trainHit(e)) { endGame(); return; }
             }
