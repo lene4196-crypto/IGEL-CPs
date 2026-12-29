@@ -1371,6 +1371,7 @@
       </div>
     </div>
     <div class="settings-actions">
+      <button class="btn-neutral hidden" id="adminBtn" type="button">🔐 PAINEL ADM</button>
       <button class="btn-export" id="exportAccountBtn" type="button">EXPORTAR CONTA</button>
       <button class="btn-danger" id="settingsLogoutBtn" type="button">SAIR DA CONTA</button>
       <button class="btn-neutral" id="settingsCloseBtn" type="button">FECHAR</button>
@@ -5475,6 +5476,7 @@
       accountVerified = false;
       accountPill.classList.add('hidden');
       settingsBtn.classList.add('hidden');
+      document.getElementById('adminBtn').classList.add('hidden');
       profileBtn.classList.add('hidden');
       rankingBtn.classList.add('hidden');
       applyEquippedHair('default');
@@ -5488,6 +5490,7 @@
     }
     accountPill.classList.remove('hidden');
     settingsBtn.classList.remove('hidden');
+    document.getElementById('adminBtn').classList.toggle('hidden', currentUser.trim().toLowerCase() !== 'manguito');
     profileBtn.classList.remove('hidden');
     rankingBtn.classList.remove('hidden');
     accountVerified = acc.verified === true;
