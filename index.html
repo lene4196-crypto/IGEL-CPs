@@ -729,6 +729,31 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .display-setting { margin: 10px 0 8px; }
+  .display-select, .display-input {
+    font-size: 14px; font-weight: 700; padding: 6px 8px; border: 2px solid #161616; border-radius: 8px; background: #fff; color: #161616;
+  }
+  .display-select { width: 100%; }
+  .res-custom { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; }
+  .display-input { width: 90px; text-align: center; }
+  .display-apply {
+    padding: 6px 10px; font-weight: 800; border: 2px solid #161616; border-radius: 8px; background: #ffb700; color: #161616; cursor: pointer;
+  }
+  .toggle-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; font-weight: 700; }
+  .toggle-row input { width: 18px; height: 18px; }
+  .fps-setting { margin: 10px 0 12px; }
+  .quality-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:6px; }
+  .quality-options button:last-child:nth-child(odd) { grid-column:1 / -1; }
+  .quality-options button { flex:1; padding:9px 6px; font-weight:900; font-size:13px; background:#fff; color:#161616; border:2px solid #161616; border-radius:8px; cursor:pointer; }
+  .quality-options button.active { background:#ffb700; }
+  .quality-note { margin-top:6px; font-size:12px; text-align:center; opacity:.82; }
+  .fps-options { display: flex; gap: 8px; }
+  .fps-options button {
+    flex: 1; padding: 8px 0; font-weight: 800; font-size: 15px;
+    background: #ffffff; color: #161616; border: 2px solid #161616; border-radius: 8px; cursor: pointer;
+  }
+  .fps-options button.active { background: #ffb700; }
+  .fps-note { margin-top: 6px; font-size: 12px; text-align: center; opacity: 0.8; }
   .settings-actions {
     display: flex;
     flex-direction: column;
@@ -1206,6 +1231,7 @@
 <div id="speedToast">VELOCIDADE +1!</div>
 
 <!-- Dica de controles -->
+<div id="fpsCounter" class="pill hidden" style="position:fixed;left:12px;bottom:12px;z-index:60;font-weight:800;pointer-events:none">FPS --</div>
 <div id="hint" class="hidden">ARRASTE ← → PISTAS • ↑ PULAR • ↓ CAMBALHOTA</div>
 
 <!-- Lobby estilo Subway Surfers -->
@@ -1370,8 +1396,46 @@
         <div class="settings-stat-value">🏆 <span id="settingsBest">0</span>m</div>
       </div>
     </div>
+    <div class="display-setting">
+      <div class="settings-stat-label">Resolução</div>
+      <select id="resSelect" class="display-select">
+        <option value="auto">Automática (tela)</option>
+        <option value="854x480">854 × 480</option>
+        <option value="1280x720">1280 × 720</option>
+        <option value="1920x1080">1920 × 1080</option>
+        <option value="custom">Personalizada</option>
+      </select>
+      <div class="res-custom hidden" id="resCustom">
+        <input type="number" id="resW" class="display-input" min="160" max="3840" step="1">
+        <span>×</span>
+        <input type="number" id="resH" class="display-input" min="120" max="2160" step="1">
+        <button type="button" id="resApply" class="display-apply">APLICAR</button>
+      </div>
+      <label class="toggle-row"><input type="checkbox" id="stretchToggle"> Esticar tela (preencher a janela)</label>
+      <label class="toggle-row"><input type="checkbox" id="fpsCounterToggle"> Contador de FPS nas partidas</label>
+    </div>
+    <div class="fps-setting">
+      <div class="settings-stat-label">Qualidade gráfica</div>
+      <div class="quality-options" id="qualityOptions">
+        <button type="button" data-quality="low">⚡ Qualidade baixa</button>
+        <button type="button" data-quality="standard">🎮 Qualidade padrão</button>
+        <button type="button" data-quality="hd">✨ Qualidade HD</button>
+        <button type="button" data-quality="uhd">💎 Qualidade UHD</button>
+        <button type="button" data-quality="4k">🏆 Qualidade UHD 4K</button>
+      </div>
+      <div class="quality-note" id="qualityNote">Escolha a qualidade gráfica. Níveis maiores deixam a imagem mais nítida e exigem mais do aparelho.</div>
+    </div>
+    <div class="fps-setting">
+      <div class="settings-stat-label">Taxa de quadros (FPS)</div>
+      <div class="fps-options" id="fpsOptions">
+        <button type="button" data-fps="30">30</button>
+        <button type="button" data-fps="60">60</button>
+        <button type="button" data-fps="90">90</button>
+        <button type="button" data-fps="120">120</button>
+      </div>
+      <div class="fps-note" id="fpsNote">Medindo a taxa da tela...</div>
+    </div>
     <div class="settings-actions">
-      <button class="btn-neutral hidden" id="adminBtn" type="button">🔐 PAINEL ADM</button>
       <button class="btn-export" id="exportAccountBtn" type="button">EXPORTAR CONTA</button>
       <button class="btn-danger" id="settingsLogoutBtn" type="button">SAIR DA CONTA</button>
       <button class="btn-neutral" id="settingsCloseBtn" type="button">FECHAR</button>
@@ -1459,10 +1523,46 @@
   scene.background = new T.Color(0x9bdcf7);
   scene.fog = new T.Fog(0xbce8fa, 46, 132);
 
+  // ----- Configurações de exibição (resolução, esticar, contador de FPS) -----
+  const DISPLAY_KEY = 'firedast-display';
+  const RES_PRESETS = { '1280x720': [1280, 720], '1920x1080': [1920, 1080], '854x480': [854, 480] };
+  let display = { res: 'auto', w: 1280, h: 720, stretch: false, showFps: true };
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISPLAY_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      if (raw.res === 'auto' || raw.res === 'custom' || RES_PRESETS[raw.res]) display.res = raw.res;
+      if (Number.isFinite(raw.w)) display.w = Math.max(160, Math.min(3840, Math.round(raw.w)));
+      if (Number.isFinite(raw.h)) display.h = Math.max(120, Math.min(2160, Math.round(raw.h)));
+      if (typeof raw.stretch === 'boolean') display.stretch = raw.stretch;
+      if (typeof raw.showFps === 'boolean') display.showFps = raw.showFps;
+    }
+  } catch (_) {}
+  function saveDisplay() {
+    try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); } catch (_) {}
+  }
+
+  const QUALITY_KEY = 'firedast-quality';
+  const QUALITY_LEVELS = {
+    low:      { scale: 0.65, label: 'Qualidade baixa: renderização reduzida para priorizar o desempenho.' },
+    standard: { scale: 1.00, label: 'Qualidade padrão: equilíbrio entre nitidez e desempenho.' },
+    hd:       { scale: 1.25, label: 'Qualidade HD: imagem mais definida; exige um pouco mais da GPU.' },
+    uhd:      { scale: 1.75, label: 'Qualidade UHD: renderização em alta definição; pode reduzir os FPS.' },
+    '4k':     { scale: 2.50, label: 'Qualidade UHD 4K: nível máximo de renderização; exige bastante do aparelho.' }
+  };
+  let graphicsQuality = 'standard';
+  try {
+    const savedQuality = localStorage.getItem(QUALITY_KEY);
+    graphicsQuality = savedQuality === 'performance' ? 'low' : savedQuality === 'detail' ? 'uhd' : (QUALITY_LEVELS[savedQuality] ? savedQuality : 'standard');
+  } catch (_) {}
+  function qualityPixelRatio() {
+    const dpr = window.devicePixelRatio || 1;
+    return Math.max(0.5, Math.min(dpr * QUALITY_LEVELS[graphicsQuality].scale, 3));
+  }
+
   let renderer;
   try {
     renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(qualityPixelRatio());
     renderer.setSize(window.innerWidth, window.innerHeight);
     document.body.insertBefore(renderer.domElement, document.body.firstChild);
   } catch (err) {
@@ -1473,10 +1573,24 @@
   const camera = new T.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 220);
   camera.position.set(1.6, 3.0, 6.5);
 
+  // Renderiza na resolução escolhida. "Automática" usa a janela inteira.
+  // Esticar = a imagem preenche a janela inteira (pode distorcer); desligado = mantém a proporção com barras pretas.
   function resize() {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
-    renderer.setSize(w, h);
+    let w, h;
+    if (display.res === 'auto') {
+      w = Math.max(1, window.innerWidth);
+      h = Math.max(1, window.innerHeight);
+      renderer.setPixelRatio(qualityPixelRatio());
+    } else {
+      [w, h] = display.res === 'custom' ? [display.w, display.h] : RES_PRESETS[display.res];
+    }
+    // A qualidade gráfica também se aplica quando uma resolução manual está selecionada.
+    renderer.setPixelRatio(qualityPixelRatio());
+    renderer.setSize(w, h, false);
+    const el = renderer.domElement;
+    el.style.width = '100vw';
+    el.style.height = '100vh';
+    el.style.objectFit = display.stretch ? 'fill' : 'contain';
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.78 ? 60 : 48;
     camera.updateProjectionMatrix();
@@ -4811,6 +4925,7 @@
   let laneIdx = 1;
   let playerX = 0, playerY = 0, groundY = 0, vy = 0, slideT = 0, jumpBufferT = 0;
   let wasSliding = false;
+  let jumpAirT = 0;
   const rollDuration = 0.82;
   const baseSpeed = 18;
   let speed = baseSpeed;
@@ -5476,7 +5591,6 @@
       accountVerified = false;
       accountPill.classList.add('hidden');
       settingsBtn.classList.add('hidden');
-      document.getElementById('adminBtn').classList.add('hidden');
       profileBtn.classList.add('hidden');
       rankingBtn.classList.add('hidden');
       applyEquippedHair('default');
@@ -5490,7 +5604,6 @@
     }
     accountPill.classList.remove('hidden');
     settingsBtn.classList.remove('hidden');
-    document.getElementById('adminBtn').classList.toggle('hidden', currentUser.trim().toLowerCase() !== 'manguito');
     profileBtn.classList.remove('hidden');
     rankingBtn.classList.remove('hidden');
     accountVerified = acc.verified === true;
@@ -7314,6 +7427,289 @@
   // =========================================================
   // ANIMAÇÕES DO JOGADOR E DO POLICIAL
   // =========================================================
+
+  // =========================================================
+  // NOVAS ANIMAÇÕES DO JOGADOR: Correndo, Pulando em Movimento e Cambalhota no Chão
+  // Portadas das demos. Só os ÂNGULOS das articulações mudam: a geometria do personagem é a mesma.
+  // Mapeamento: pelve -> body, tronco -> J.waist, cabeça -> J.neck, quadris/joelhos/tornozelos -> J.hip/knee/ankle,
+  // ombros/cotovelos -> J.sh/J.el.
+  // =========================================================
+  const POSE_EASE = {
+    smoothstep: function (t) { return t * t * (3 - 2 * t); },
+    easeInOutCubic: function (t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; },
+    easeInOutQuint: function (t) { return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2; },
+    easeOutCubic: function (t) { return 1 - Math.pow(1 - t, 3); },
+    easeInCubic: function (t) { return t * t * t; }
+  };
+
+  // Cambalhota (keyframes da demo "Cambalhota no Chão")
+  const POSE_ROLL_KF = [
+          // 0.00 - Passada atlética de aproximação
+          {
+            t: 0.00,
+            ease: POSE_EASE.smoothstep,
+            groundSpeed: 6.4,
+            pelvisY: 1.66, pelvisZ: 0.0, pelvisRotX: 0.14, pelvisRotY: 0.06,
+            torsoRotX: 0.24, torsoRotY: -0.08, headRotX: -0.20,
+            lHipX: 0.42, lKneeX: 0.48, lAnkleX: 0.14,
+            rHipX: -0.58, rKneeX: 0.66, rAnkleX: -0.08,
+            lShoulderX: -0.62, lShoulderZ: 0.14, lElbowX: -0.96,
+            rShoulderX: 0.48, rShoulderZ: 0.14, rElbowX: -0.84
+          },
+          // 0.18 - Mergulho baixo e mãos buscando o solo
+          {
+            t: 0.18,
+            ease: POSE_EASE.easeInOutCubic,
+            groundSpeed: 7.2,
+            pelvisY: 1.12, pelvisZ: -0.08, pelvisRotX: 0.30, pelvisRotY: 0.0,
+            torsoRotX: 0.68, torsoRotY: 0.0, headRotX: 0.22,
+            lHipX: -1.16, lKneeX: 1.54, lAnkleX: -0.44,
+            rHipX: -1.16, rKneeX: 1.54, rAnkleX: -0.44,
+            lShoulderX: -1.42, lShoulderZ: 0.16, lElbowX: -0.42,
+            rShoulderX: -1.42, rShoulderZ: 0.16, rElbowX: -0.42
+          },
+          // 0.34 - Apoio das mãos e entrada na nuca/ombros
+          {
+            t: 0.34,
+            ease: POSE_EASE.smoothstep,
+            groundSpeed: 8.2,
+            pelvisY: 0.96, pelvisZ: -0.02, pelvisRotX: Math.PI * 0.38, pelvisRotY: 0.0,
+            torsoRotX: 0.78, torsoRotY: 0.0, headRotX: 0.74,
+            lHipX: -1.56, lKneeX: 1.62, lAnkleX: -0.10,
+            rHipX: -1.56, rKneeX: 1.62, rAnkleX: -0.10,
+            lShoulderX: -1.52, lShoulderZ: 0.24, lElbowX: -1.04,
+            rShoulderX: -1.52, rShoulderZ: 0.24, rElbowX: -1.04
+          },
+          // 0.52 - Rolamento dorsal baixo e grupado (y entre 0.58 e 0.75)
+          {
+            t: 0.52,
+            ease: POSE_EASE.smoothstep,
+            groundSpeed: 9.2,
+            pelvisY: 0.62, pelvisZ: 0.06, pelvisRotX: Math.PI * 1.15, pelvisRotY: 0.0,
+            torsoRotX: 0.86, torsoRotY: 0.0, headRotX: 0.72,
+            lHipX: -2.18, lKneeX: 2.18, lAnkleX: 0.34,
+            rHipX: -2.18, rKneeX: 2.18, rAnkleX: 0.34,
+            lShoulderX: -0.96, lShoulderZ: 0.28, lElbowX: -1.52,
+            rShoulderX: -0.96, rShoulderZ: 0.28, rElbowX: -1.52
+          },
+          // 0.72 - Final da rolagem sobre a bacia, preparando pés para o chão
+          {
+            t: 0.72,
+            ease: POSE_EASE.smoothstep,
+            groundSpeed: 8.4,
+            pelvisY: 0.68, pelvisZ: 0.02, pelvisRotX: Math.PI * 1.72, pelvisRotY: 0.0,
+            torsoRotX: 0.72, torsoRotY: 0.0, headRotX: 0.38,
+            lHipX: -1.86, lKneeX: 1.96, lAnkleX: -0.06,
+            rHipX: -1.86, rKneeX: 1.96, rAnkleX: -0.06,
+            lShoulderX: -1.02, lShoulderZ: 0.22, lElbowX: -1.16,
+            rShoulderX: -1.02, rShoulderZ: 0.22, rElbowX: -1.16
+          },
+          // 0.88 - Pés plantados sob o quadril e impulso explosivo pra cima
+          {
+            t: 0.88,
+            ease: POSE_EASE.easeOutCubic,
+            groundSpeed: 7.2,
+            pelvisY: 1.24, pelvisZ: -0.04, pelvisRotX: Math.PI * 2.0 + 0.16, pelvisRotY: 0.02,
+            torsoRotX: 0.44, torsoRotY: -0.02, headRotX: -0.22,
+            lHipX: -0.78, lKneeX: 1.06, lAnkleX: -0.28,
+            rHipX: -0.68, rKneeX: 0.98, rAnkleX: -0.24,
+            lShoulderX: -0.52, lShoulderZ: 0.16, lElbowX: -0.82,
+            rShoulderX: -0.18, rShoulderZ: 0.16, rElbowX: -0.80
+          },
+          // 1.00 - Retorno suave à passada inicial
+          {
+            t: 1.00,
+            ease: POSE_EASE.smoothstep,
+            groundSpeed: 6.4,
+            pelvisY: 1.66, pelvisZ: 0.0, pelvisRotX: Math.PI * 2.0 + 0.14, pelvisRotY: 0.06,
+            torsoRotX: 0.24, torsoRotY: -0.08, headRotX: -0.20,
+            lHipX: 0.42, lKneeX: 0.48, lAnkleX: 0.14,
+            rHipX: -0.58, rKneeX: 0.66, rAnkleX: -0.08,
+            lShoulderX: -0.62, lShoulderZ: 0.14, lElbowX: -0.96,
+            rShoulderX: 0.48, rShoulderZ: 0.14, rElbowX: -0.84
+          }
+        ];
+
+  // Pulo (keyframes da demo "Pulando em Movimento"); o voo ocupa o trecho entre os dois tempos abaixo
+  const POSE_JUMP_KF = [
+        // 0.00 - Passada de corrida (aproximação rápida)
+        {
+          t: 0.00,
+          ease: POSE_EASE.easeInOutCubic,
+          groundSpeed: 7.4,
+          pelvisY: 1.64, pelvisZ: 0.02, pelvisRotX: 0.14, pelvisRotY: 0.12,
+          torsoRotX: 0.24, torsoRotY: -0.18, headRotX: -0.26,
+          lHipX: 0.46, lKneeX: 0.52, lAnkleX: 0.18,
+          rHipX: -0.68, rKneeX: 0.78, rAnkleX: -0.12,
+          lShoulderX: -0.78, lShoulderZ: 0.14, lElbowX: -1.15,
+          rShoulderX: 0.62, rShoulderZ: 0.14, rElbowX: -0.95
+        },
+        // 0.16 - Gather / Agachamento rápido de impulsão
+        {
+          t: 0.16,
+          ease: POSE_EASE.easeInOutQuint,
+          groundSpeed: 6.2,
+          pelvisY: 1.24, pelvisZ: -0.12, pelvisRotX: 0.24, pelvisRotY: 0.0,
+          torsoRotX: 0.48, torsoRotY: 0.0, headRotX: -0.46,
+          lHipX: -0.82, lKneeX: 1.32, lAnkleX: -0.46,
+          rHipX: -0.92, rKneeX: 1.38, rAnkleX: -0.48,
+          lShoulderX: 0.92, lShoulderZ: 0.18, lElbowX: -0.45,
+          rShoulderX: 0.92, rShoulderZ: 0.18, rElbowX: -0.45
+        },
+        // 0.27 - Salto explosivo (impulsão para frente e para cima)
+        {
+          t: 0.27,
+          ease: POSE_EASE.easeOutCubic,
+          groundSpeed: 9.8,
+          pelvisY: 2.02, pelvisZ: 0.10, pelvisRotX: 0.10, pelvisRotY: -0.08,
+          torsoRotX: 0.18, torsoRotY: 0.10, headRotX: -0.22,
+          lHipX: 0.34, lKneeX: 0.14, lAnkleX: 0.46,
+          rHipX: -0.86, rKneeX: 1.18, rAnkleX: 0.10,
+          lShoulderX: -1.85, lShoulderZ: 0.16, lElbowX: -0.58,
+          rShoulderX: -1.45, rShoulderZ: 0.16, rElbowX: -0.75
+        },
+        // 0.48 - Apex / Voo em movimento (passada aérea / tuck dinâmico)
+        {
+          t: 0.48,
+          ease: POSE_EASE.easeOutCubic,
+          groundSpeed: 10.6,
+          pelvisY: 3.35, pelvisZ: 0.06, pelvisRotX: 0.20, pelvisRotY: 0.06,
+          torsoRotX: 0.30, torsoRotY: -0.08, headRotX: -0.32,
+          lHipX: -0.42, lKneeX: 1.05, lAnkleX: 0.24,
+          rHipX: -0.96, rKneeX: 1.08, rAnkleX: -0.10,
+          lShoulderX: -1.15, lShoulderZ: 0.24, lElbowX: -0.92,
+          rShoulderX: 0.38, rShoulderZ: 0.22, rElbowX: -0.85
+        },
+        // 0.67 - Descida / Extensão pré-pouso
+        {
+          t: 0.67,
+          ease: POSE_EASE.easeInCubic,
+          groundSpeed: 9.2,
+          pelvisY: 1.98, pelvisZ: 0.04, pelvisRotX: 0.12, pelvisRotY: 0.04,
+          torsoRotX: 0.26, torsoRotY: -0.04, headRotX: -0.24,
+          lHipX: -0.36, lKneeX: 0.34, lAnkleX: -0.18,
+          rHipX: -0.44, rKneeX: 0.22, rAnkleX: -0.22,
+          lShoulderX: -0.45, lShoulderZ: 0.28, lElbowX: -0.62,
+          rShoulderX: -0.32, rShoulderZ: 0.28, rElbowX: -0.58
+        },
+        // 0.78 - Aterrissagem com absorção de impacto
+        {
+          t: 0.78,
+          ease: POSE_EASE.easeOutCubic,
+          groundSpeed: 5.6,
+          pelvisY: 1.16, pelvisZ: -0.16, pelvisRotX: 0.28, pelvisRotY: 0.0,
+          torsoRotX: 0.56, torsoRotY: 0.0, headRotX: -0.42,
+          lHipX: -0.96, lKneeX: 1.48, lAnkleX: -0.56,
+          rHipX: -1.02, rKneeX: 1.52, rAnkleX: -0.58,
+          lShoulderX: 0.68, lShoulderZ: 0.24, lElbowX: -0.68,
+          rShoulderX: 0.64, rShoulderZ: 0.24, rElbowX: -0.68
+        },
+        // 0.90 - Recuperação ágil voltando à passada
+        {
+          t: 0.90,
+          ease: POSE_EASE.easeInOutCubic,
+          groundSpeed: 6.8,
+          pelvisY: 1.56, pelvisZ: -0.02, pelvisRotX: 0.16, pelvisRotY: 0.08,
+          torsoRotX: 0.28, torsoRotY: -0.10, headRotX: -0.26,
+          lHipX: -0.14, lKneeX: 0.58, lAnkleX: -0.10,
+          rHipX: -0.42, rKneeX: 0.64, rAnkleX: -0.16,
+          lShoulderX: -0.32, lShoulderZ: 0.14, lElbowX: -0.88,
+          rShoulderX: 0.26, rShoulderZ: 0.14, rElbowX: -0.82
+        },
+        // 1.00 - Fecha perfeitamente com a passada inicial
+        {
+          t: 1.00,
+          ease: POSE_EASE.easeInOutCubic,
+          groundSpeed: 7.4,
+          pelvisY: 1.64, pelvisZ: 0.02, pelvisRotX: 0.14, pelvisRotY: 0.12,
+          torsoRotX: 0.24, torsoRotY: -0.18, headRotX: -0.26,
+          lHipX: 0.46, lKneeX: 0.52, lAnkleX: 0.18,
+          rHipX: -0.68, rKneeX: 0.78, rAnkleX: -0.12,
+          lShoulderX: -0.78, lShoulderZ: 0.14, lElbowX: -1.15,
+          rShoulderX: 0.62, rShoulderZ: 0.14, rElbowX: -0.95
+        }
+      ];
+  const POSE_JUMP_T0 = 0.27;
+  const POSE_JUMP_T1 = 0.90;
+  const POSE_JUMP_AIR_TIME = 0.77; // duração do voo no jogo: 2 * 13.8 / 36
+  const POSE_HEIGHT_K = 1.05 / 1.66; // altura do quadril no jogo / altura do quadril na demo
+
+  function poseSample(keys, t) {
+    t = Math.max(0, Math.min(1, t));
+    let k0 = keys[0], k1 = keys[keys.length - 1];
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (t >= keys[i].t && t <= keys[i + 1].t) { k0 = keys[i]; k1 = keys[i + 1]; break; }
+    }
+    const span = Math.max(0.0001, k1.t - k0.t);
+    const e = (k1.ease || POSE_EASE.easeInOutCubic)((t - k0.t) / span);
+    const out = {};
+    for (const key of Object.keys(k0)) {
+      if (key === 't' || key === 'ease') continue;
+      out[key] = k0[key] + (k1[key] - k0[key]) * e;
+    }
+    return out;
+  }
+
+  // useHeight=false no voo: a altura do pulo já vem de playerY, então a pose não pode somar elevação de novo
+  function poseApplyToPlayer(p, turn = 0, useHeight = true) {
+    body.position.y = useHeight ? p.pelvisY * POSE_HEIGHT_K : 1.05;
+    body.rotation.x = p.pelvisRotX;
+    body.rotation.y = Math.PI + p.pelvisRotY + turn * 0.2;
+    J.waist.rotation.x = p.torsoRotX;
+    J.waist.rotation.y = p.torsoRotY;
+    J.waist.rotation.z = 0;
+    J.neck.rotation.x = p.headRotX;
+    J.neck.rotation.y = -p.torsoRotY * 0.4;
+    J.neck.rotation.z = 0;
+    J.hipL.rotation.x = p.lHipX;   J.kneeL.rotation.x = p.lKneeX;   J.ankleL.rotation.x = p.lAnkleX;
+    J.hipR.rotation.x = p.rHipX;   J.kneeR.rotation.x = p.rKneeX;   J.ankleR.rotation.x = p.rAnkleX;
+    J.shL.rotation.x = p.lShoulderX; J.shL.rotation.z = -p.lShoulderZ; J.elL.rotation.x = p.lElbowX;
+    J.shR.rotation.x = p.rShoulderX; J.shR.rotation.z = p.rShoulderZ;  J.elR.rotation.x = p.rElbowX;
+  }
+
+  // Corrida (ciclo da demo "Correndo"): pernas e braços em oposição, cotovelos dobrados
+  function poseRunCycle(ph, turn, landSq, jumpSt) {
+    const s = Math.sin(ph), c = Math.cos(ph);
+    const sR = -s, cR = -c; // lado direito defasado em π
+    body.position.y = (1.66 - Math.cos(2 * ph) * 0.14) * POSE_HEIGHT_K - landSq * 0.24 + jumpSt * 0.14;
+    body.rotation.x = 0.08 + Math.sin(2 * ph) * 0.04;
+    body.rotation.y = Math.PI + Math.sin(ph) * 0.18 + turn * 0.18;
+    J.waist.rotation.x = 0.22 + Math.sin(2 * ph + 0.4) * 0.05;
+    J.waist.rotation.y = -Math.sin(ph) * 0.28;
+    J.waist.rotation.z = -Math.sin(ph) * 0.05;
+    J.neck.rotation.x = -0.24 - Math.sin(2 * ph + 0.2) * 0.04;
+    J.neck.rotation.y = Math.sin(ph) * 0.12;
+    J.neck.rotation.z = Math.sin(ph) * 0.03;
+
+    function leg(tag, sv, cv) {
+      J['hip' + tag].rotation.x = -sv * 0.88 - 0.12;
+      J['knee' + tag].rotation.x = Math.max(0.08, 0.72 + cv * 0.62 - sv * 0.28);
+      J['ankle' + tag].rotation.x = -cv * 0.35 + sv * 0.22;
+    }
+    leg('L', s, c);
+    leg('R', sR, cR);
+
+    J.shL.rotation.x = s * 0.92 - 0.08;
+    J.shL.rotation.z = -(0.14 + Math.max(0, -s) * 0.06);
+    J.elL.rotation.x = -1.35 + c * 0.18 - s * 0.12;
+    J.shR.rotation.x = sR * 0.92 - 0.08;
+    J.shR.rotation.z = 0.14 + Math.max(0, -sR) * 0.06;
+    J.elR.rotation.x = -1.35 + cR * 0.18 - sR * 0.12;
+  }
+
+  // Cabelos do jogador balançam o tempo todo; ficam mais agitados correndo e tontos depois de bater
+  const hairGroups = [defaultHairGroup, sombraRoxaHairGroup];
+  function animateHair(now) {
+    const t = now * 0.001;
+    const running = state === 'playing' ? Math.min(1, speed / 30) : 0;
+    const amp = 0.035 + running * 0.05 + (stunT > 0 ? 0.08 : 0);
+    hairGroups.forEach((g, i) => {
+      const ph = i * 0.9;
+      g.rotation.z = Math.sin(t * 3.1 + ph) * amp;
+      g.rotation.x = Math.sin(t * 2.3 + ph * 1.7) * amp * 0.7 + running * 0.04 * Math.sin(t * 7 + ph);
+    });
+  }
+
   function animatePlayer(dt) {
     const blend = Math.min(1, dt * 16);
     landSquash = Math.max(0, landSquash - dt * 5.0);
@@ -7363,18 +7759,9 @@
 
     if (slideT > 0) {
       wasSliding = true;
-      const p = 1 - slideT / rollDuration;
-      body.position.y = 0.50;
-      body.rotation.x = -p * Math.PI * 2;
-      body.rotation.y = lerpAngle(body.rotation.y, Math.PI, blend);
-      J.shL.rotation.x = lerpAngle(J.shL.rotation.x, -1.6, blend);
-      J.shR.rotation.x = lerpAngle(J.shR.rotation.x, -1.6, blend);
-      J.elL.rotation.x = lerpAngle(J.elL.rotation.x, -1.4, blend);
-      J.elR.rotation.x = lerpAngle(J.elR.rotation.x, -1.4, blend);
-      J.hipL.rotation.x = lerpAngle(J.hipL.rotation.x, -1.45, blend);
-      J.hipR.rotation.x = lerpAngle(J.hipR.rotation.x, -1.45, blend);
-      J.kneeL.rotation.x = lerpAngle(J.kneeL.rotation.x, 1.8, blend);
-      J.kneeR.rotation.x = lerpAngle(J.kneeR.rotation.x, 1.8, blend);
+      const rollPose = poseSample(POSE_ROLL_KF, 1 - slideT / rollDuration);
+      rollPose.pelvisRotX = -rollPose.pelvisRotX; // gira para o lado certo
+      poseApplyToPlayer(rollPose, turnImpulse);
       return;
     }
 
@@ -7392,24 +7779,9 @@
     }
 
     if (playerY > groundY + 0.08) {
-      body.position.y = 1.05;
-      body.rotation.x = lerpAngle(body.rotation.x, Math.max(-0.25, Math.min(0.32, -vy * 0.02)), blend);
-      body.rotation.y = lerpAngle(body.rotation.y, Math.PI + turnImpulse * 0.25, blend);
-      J.waist.rotation.y = lerpAngle(J.waist.rotation.y, 0, blend);
-      J.neck.rotation.x = lerpAngle(J.neck.rotation.x, 0, blend);
-      J.neck.rotation.y = lerpAngle(J.neck.rotation.y, 0, blend);
-      J.shL.rotation.x = lerpAngle(J.shL.rotation.x, -0.95, blend);
-      J.shR.rotation.x = lerpAngle(J.shR.rotation.x, 0.75, blend);
-      J.shL.rotation.z = lerpAngle(J.shL.rotation.z, 0.12, blend);
-      J.shR.rotation.z = lerpAngle(J.shR.rotation.z, -0.12, blend);
-      J.elL.rotation.x = lerpAngle(J.elL.rotation.x, -0.65, blend);
-      J.elR.rotation.x = lerpAngle(J.elR.rotation.x, -0.55, blend);
-      J.hipL.rotation.x = lerpAngle(J.hipL.rotation.x, -0.65, blend);
-      J.hipR.rotation.x = lerpAngle(J.hipR.rotation.x, 0.55, blend);
-      J.kneeL.rotation.x = lerpAngle(J.kneeL.rotation.x, 0.85, blend);
-      J.kneeR.rotation.x = lerpAngle(J.kneeR.rotation.x, 0.35, blend);
-      J.ankleL.rotation.x = lerpAngle(J.ankleL.rotation.x, 0.1, blend);
-      J.ankleR.rotation.x = lerpAngle(J.ankleR.rotation.x, -0.1, blend);
+      jumpAirT += dt;
+      const tJump = POSE_JUMP_T0 + (jumpAirT / POSE_JUMP_AIR_TIME) * (POSE_JUMP_T1 - POSE_JUMP_T0);
+      poseApplyToPlayer(poseSample(POSE_JUMP_KF, tJump), turnImpulse, false);
       return;
     }
 
@@ -7421,25 +7793,7 @@
     }
     lastFootstep = s;
 
-    body.position.y = 1.05 + bob - landSquash * 0.24 + jumpStretch * 0.14;
-    body.rotation.x = lerpAngle(body.rotation.x, 0.24, blend);
-    body.rotation.y = lerpAngle(body.rotation.y, Math.PI + s * 0.12 + turnImpulse * 0.18, blend);
-    J.waist.rotation.y = lerpAngle(J.waist.rotation.y, -s * 0.22, blend);
-    J.neck.rotation.x = lerpAngle(J.neck.rotation.x, -0.18, blend);
-    J.neck.rotation.y = lerpAngle(J.neck.rotation.y, s * 0.08, blend);
-    J.neck.rotation.z = lerpAngle(J.neck.rotation.z, -turnImpulse * 0.12, blend);
-    J.hipL.rotation.x = lerpAngle(J.hipL.rotation.x, s * 1.05, blend);
-    J.hipR.rotation.x = lerpAngle(J.hipR.rotation.x, -s * 1.05, blend);
-    J.kneeL.rotation.x = lerpAngle(J.kneeL.rotation.x, Math.max(0, -s * 1.15) + 0.12, blend);
-    J.kneeR.rotation.x = lerpAngle(J.kneeR.rotation.x, Math.max(0, s * 1.15) + 0.12, blend);
-    J.ankleL.rotation.x = lerpAngle(J.ankleL.rotation.x, s * 0.22, blend);
-    J.ankleR.rotation.x = lerpAngle(J.ankleR.rotation.x, -s * 0.22, blend);
-    J.shL.rotation.x = lerpAngle(J.shL.rotation.x, -s * 1.05, blend);
-    J.shR.rotation.x = lerpAngle(J.shR.rotation.x, s * 1.05, blend);
-    J.shL.rotation.z = lerpAngle(J.shL.rotation.z, 0.10, blend);
-    J.shR.rotation.z = lerpAngle(J.shR.rotation.z, -0.10, blend);
-    J.elL.rotation.x = lerpAngle(J.elL.rotation.x, -1.25, blend);
-    J.elR.rotation.x = lerpAngle(J.elR.rotation.x, -1.25, blend);
+    poseRunCycle(runPhase, turnImpulse, landSquash, jumpStretch);
   }
 
   function animateCop(dt) {
@@ -7962,13 +8316,178 @@
   }
 
   let lastTime = 0;
+  // ----- Taxa de quadros (FPS) -----
+  // O navegador desenha no máximo na taxa da tela. O limite abaixo só deixa passar a taxa escolhida;
+  // se ela for maior que a da tela (ex.: 120 em monitor de 60 Hz), não aparecem mais quadros.
+  const FPS_KEY = 'firedast-fps';
+  const FPS_OPTIONS = [30, 60, 90, 120];
+  let fpsLimit = 60;
+  try {
+    const saved = parseInt(localStorage.getItem(FPS_KEY), 10);
+    if (FPS_OPTIONS.includes(saved)) fpsLimit = saved;
+  } catch (_) {}
+  let screenHz = null;
+  let hzSamples = [];
+  let lastRawT = 0;
+  let lastFrameT = -1e9;
+
+  function syncQualityUI() {
+    document.querySelectorAll('#qualityOptions button').forEach(b => {
+      b.classList.toggle('active', b.dataset.quality === graphicsQuality);
+    });
+    const note = document.getElementById('qualityNote');
+    if (note) note.textContent = QUALITY_LEVELS[graphicsQuality].label;
+  }
+  document.querySelectorAll('#qualityOptions button').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      graphicsQuality = QUALITY_LEVELS[b.dataset.quality] ? b.dataset.quality : 'standard';
+      try { localStorage.setItem(QUALITY_KEY, graphicsQuality); } catch (_) {}
+      resize();
+      syncQualityUI();
+    });
+  });
+  syncQualityUI();
+
+  function syncDisplayUI() {
+    const sel = document.getElementById('resSelect');
+    if (!sel) return;
+    sel.value = display.res;
+    document.getElementById('resCustom').classList.toggle('hidden', display.res !== 'custom');
+    document.getElementById('resW').value = display.w;
+    document.getElementById('resH').value = display.h;
+    document.getElementById('stretchToggle').checked = display.stretch;
+    document.getElementById('fpsCounterToggle').checked = display.showFps;
+  }
+
+  document.getElementById('resSelect').addEventListener('change', (e) => {
+    e.stopPropagation();
+    display.res = e.target.value;
+    saveDisplay();
+    resize();
+    syncDisplayUI();
+  });
+  document.getElementById('resApply').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const w = parseInt(document.getElementById('resW').value, 10);
+    const h = parseInt(document.getElementById('resH').value, 10);
+    if (!(w >= 160 && w <= 3840 && h >= 120 && h <= 2160)) {
+      document.getElementById('settingsFeedback').className = 'modal-feedback';
+      document.getElementById('settingsFeedback').textContent = 'Resolução inválida: largura 160–3840 e altura 120–2160.';
+      return;
+    }
+    display.res = 'custom';
+    display.w = w; display.h = h;
+    saveDisplay();
+    resize();
+    syncDisplayUI();
+  });
+  document.getElementById('stretchToggle').addEventListener('change', (e) => {
+    e.stopPropagation();
+    display.stretch = e.target.checked;
+    saveDisplay();
+    resize();
+  });
+  document.getElementById('fpsCounterToggle').addEventListener('change', (e) => {
+    e.stopPropagation();
+    display.showFps = e.target.checked;
+    saveDisplay();
+  });
+  syncDisplayUI();
+
+  function syncFpsUI() {
+    document.querySelectorAll('#fpsOptions button').forEach(b => {
+      const v = parseInt(b.dataset.fps, 10);
+      b.classList.toggle('active', v === fpsLimit);
+      // Não bloqueia opções altas: alguns celulares Android/Chrome informam
+      // uma taxa menor mesmo quando a tela está configurada para 90/120 Hz.
+      // O requestAnimationFrame continua respeitando o ritmo real do navegador.
+    });
+    const note = document.getElementById('fpsNote');
+    if (!note) return;
+    if (screenHz === null) {
+      note.textContent = '120 FPS usa todos os quadros entregues pelo Chrome; medindo a taxa real...';
+    } else if (fpsLimit > screenHz + 5) {
+      note.textContent = `Opção ${fpsLimit} FPS selecionada, mas o Chrome está entregando ~${screenHz} quadros/s. O jogo não consegue ultrapassar essa taxa.`;
+    } else {
+      note.textContent = fpsLimit === 120
+        ? `Sem limitador interno • Chrome entregando ~${screenHz} quadros/s.`
+        : `Limite: ${fpsLimit} FPS • Chrome entregando ~${screenHz} quadros/s.`;
+    }
+  }
+
+  function setFpsLimit(v) {
+    fpsLimit = v;
+    // Recomeça a janela de renderização ao trocar a opção, evitando um
+    // atraso residual do limite anterior. 120 = usar todos os callbacks
+    // que o Chrome entregar (sem limitador adicional do jogo).
+    lastFrameT = -1e9;
+    lastTime = 0;
+    try { localStorage.setItem(FPS_KEY, String(v)); } catch (_) {}
+    syncFpsUI();
+  }
+
+  document.querySelectorAll('#fpsOptions button').forEach(b => {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      initAudio();
+      setFpsLimit(parseInt(b.dataset.fps, 10));
+    });
+  });
+  syncFpsUI();
+
+  // Desenha um quadro (atualiza o jogo, o cabelo, renderiza e conta FPS)
+  function renderFrame(t) {
+    const dt = Math.min(0.05, Math.max(0.001, (t - (lastTime || t)) / 1000 || 0.016));
+    lastTime = t;
+    lastFrameT = t;
+    update(dt);
+    animateHair(t);
+    renderer.render(scene, camera);
+
+    // Contador de FPS: quadros realmente desenhados por segundo (atualiza a cada 0.5 s)
+    fpsFrames++;
+    if (!fpsWindowStart) fpsWindowStart = t;
+    const elapsedMs = t - fpsWindowStart;
+    if (elapsedMs >= 500) {
+      const fpsNow = Math.round(fpsFrames * 1000 / elapsedMs);
+      fpsFrames = 0;
+      fpsWindowStart = t;
+      const el = document.getElementById('fpsCounter');
+      if (el) el.textContent = 'FPS ' + fpsNow;
+    }
+    const fpsEl = document.getElementById('fpsCounter');
+    if (fpsEl) fpsEl.classList.toggle('hidden', !(state === 'playing' && display.showFps));
+  }
+
   function loop(t) {
     requestAnimationFrame(loop);
-    const dt = Math.min(0.05, Math.max(0.001, ((t || 0) - (lastTime || t || 0)) / 1000 || 0.016));
-    lastTime = t || 0;
-    update(dt);
-    renderer.render(scene, camera);
+
+    // Mede a taxa que o navegador entrega (intervalo mediano entre quadros) nos primeiros 60 quadros
+    if (screenHz === null) {
+      if (lastRawT) hzSamples.push(t - lastRawT);
+      lastRawT = t;
+      if (hzSamples.length >= 60) {
+        const sorted = hzSamples.slice().sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)];
+        screenHz = median > 0 ? Math.round(1000 / median) : 60;
+        // Mantém a escolha do jogador. O navegador decide a taxa real via vsync;
+        // não reduz automaticamente 90/120 só porque a primeira medição veio baixa.
+        syncFpsUI();
+      }
+    }
+
+    // Em 120 FPS, não aplique um segundo limitador: desenhe em todos os
+    // callbacks de animação que o Chrome/sistema disponibilizar. Isso permite
+    // 120 Hz quando o navegador realmente entrega callbacks nessa frequência.
+    // 30/60/90 continuam limitados pelo intervalo escolhido.
+    if (fpsLimit !== 120) {
+      const interval = 1000 / fpsLimit;
+      if (t - lastFrameT < interval - 1) return;
+    }
+    renderFrame(t);
   }
+  let fpsFrames = 0, fpsWindowStart = 0;
   requestAnimationFrame(loop);
 
   // =========================================================
@@ -8190,7 +8709,7 @@
   function jump() {
     if (state !== 'playing') return;
     if (playerY <= groundY + 0.08) {
-      slideT = 0; vy = 13.8; jumpStretch = 1.0; jumpBufferT = 0;
+      slideT = 0; vy = 13.8; jumpStretch = 1.0; jumpBufferT = 0; jumpAirT = 0;
       sfx.jump();
     } else {
       jumpBufferT = 0.16;
@@ -8274,6 +8793,7 @@
   function previewLoop() {
     if (!previewActive) return;
     playerRoot.rotation.y = Math.sin(performance.now() * 0.0006) * 0.6;
+    animateHair(performance.now());
     previewRenderer.render(previewScene, previewCamera);
     previewRaf = requestAnimationFrame(previewLoop);
   }
