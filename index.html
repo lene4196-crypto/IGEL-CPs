@@ -67,7 +67,6 @@
     border-radius: 14px;
     padding: 8px 13px;
     font-size: 14px;
-    backdrop-filter: blur(5px);
     white-space: nowrap;
   }
   #speedBadge {
@@ -85,7 +84,6 @@
     padding: 7px 12px;
     font-size: 17px;
     cursor: pointer;
-    backdrop-filter: blur(5px);
     touch-action: manipulation;
   }
   #audioBtn:active, #fullscreenBtn:active, #settingsBtn:active, #profileBtn:active, #rankingBtn:active { transform: scale(0.92); }
@@ -108,7 +106,6 @@
     font-size: 13px;
     font-weight: 900;
     color: #ffffff;
-    backdrop-filter: blur(5px);
   }
   .account-nick {
     color: #fde047;
@@ -513,7 +510,6 @@
     justify-content: center;
     padding: 20px;
     background: linear-gradient(to bottom, rgba(9, 24, 43, 0.55), rgba(9, 24, 43, 0.82));
-    backdrop-filter: blur(4px);
     touch-action: auto;
   }
   .auth-panel {
@@ -699,7 +695,6 @@
     justify-content: center;
     padding: 20px;
     background: rgba(7, 20, 38, 0.58);
-    backdrop-filter: blur(4px);
     touch-action: auto;
   }
   .settings-stats {
@@ -771,7 +766,6 @@
     justify-content: center;
     padding: 16px;
     background: rgba(7, 20, 38, 0.42);
-    backdrop-filter: blur(2px);
     touch-action: auto;
   }
   @media (min-width: 640px) {
@@ -1029,7 +1023,6 @@
     border-radius: 24px;
     padding: 26px 22px;
     box-shadow: 0 20px 70px rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(8px);
   }
   h1 {
     font-size: clamp(32px, 9vw, 52px);
@@ -1557,7 +1550,8 @@
   } catch (_) {}
   function qualityPixelRatio() {
     const dpr = window.devicePixelRatio || 1;
-    return Math.max(0.5, Math.min(dpr * QUALITY_LEVELS[graphicsQuality].scale, 3));
+    const cap = (graphicsQuality === 'uhd' || graphicsQuality === '4k') ? 3 : 2;
+    return Math.max(0.5, Math.min(dpr * QUALITY_LEVELS[graphicsQuality].scale, cap));
   }
 
   let renderer;
@@ -5321,7 +5315,9 @@
   const matDiamondTop = new T.MeshToonMaterial({ color: 0xd6f8ff, gradientMap: degraus });
   const matDiamondBottom = new T.MeshToonMaterial({ color: 0x5fd0f5, gradientMap: degraus });
 
+  let coinTemplate = null;
   function createCoinMesh() {
+    if (coinTemplate) return coinTemplate.clone();
     const c = new T.Group();
     const crown = new T.Mesh(diamondCrownGeo, matDiamondTop);
     addEdges(crown, 20);
@@ -5329,18 +5325,20 @@
     const pav = new T.Mesh(diamondPavGeo, matDiamondBottom);
     addEdges(pav, 20);
     c.add(pav);
-    return c;
+    coinTemplate = c;
+    return c.clone();
   }
 
   // Partículas de poeira
   const dustParticles = [];
   const dustGeo = new T.BoxGeometry(0.18, 0.18, 0.18);
+  const dustEdgeGeo = new T.EdgesGeometry(dustGeo, 24);
   function spawnDust(offsetX = 0, spread = 0.6, boostY = 1.0) {
     if (dustParticles.length > 36) return;
     const mat = new T.MeshBasicMaterial({ color: 0xe8edf2, transparent: true, opacity: 0.85 });
     const m = new T.Mesh(dustGeo, mat);
     m.position.set(playerX + offsetX + (Math.random() - 0.5) * spread, playerY + 0.14 + Math.random() * 0.1, 0.25);
-    addEdges(m);
+    m.add(new T.LineSegments(dustEdgeGeo, edgeMat));
     scene.add(m);
     dustParticles.push({
       mesh: m,
@@ -5357,6 +5355,7 @@
       p.life -= dt;
       if (p.life <= 0) {
         scene.remove(p.mesh);
+        p.mesh.material.dispose();
         dustParticles.splice(i, 1);
         continue;
       }
@@ -5397,6 +5396,9 @@
   let cleanRunTimer = 0;
   let stunT = 0;
   let lastFrameLane = 1;
+  // Última faixa em que o personagem estava totalmente parado (é para onde ele rebate)
+  let laneAtRest = 1;
+  let lastDistShown = -1;
   let trainChugTimer = 0;
   // Rastro de fogo do Punho Ardente: peças que nascem sob o personagem e se desfazem
   const fireTrail = [];
@@ -5405,7 +5407,7 @@
   let fireTrailTimer = 0;
   const fireTrailV = new T.Vector3();
   function spawnFireTrailPiece(x, y, z) {
-    if (fireTrail.length > 220) return;
+    if (fireTrail.length > 120) return;
     const mat = new T.MeshBasicMaterial({
       color: fireTrailColors[(Math.random() * fireTrailColors.length) | 0],
       transparent: true, opacity: 0.95, depthWrite: false
@@ -5540,13 +5542,23 @@
     showToast(`VELOCIDADE +${level}!`, 1800);
   }
 
+  // Remove o objeto da cena e libera geometria/textura (moedas compartilham geometria, por isso não são liberadas)
+  function releaseEntityMesh(ent) {
+    scene.remove(ent.mesh);
+    if (ent.type === 'coin') return;
+    ent.mesh.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) [].concat(o.material).forEach(m => { if (m.map) m.map.dispose(); });
+    });
+  }
+
   function clearEntities() {
-    for (let i = 0; i < entities.length; i++) scene.remove(entities[i].mesh);
+    for (let i = 0; i < entities.length; i++) releaseEntityMesh(entities[i]);
     entities = [];
   }
 
   function clearDust() {
-    for (let i = 0; i < dustParticles.length; i++) scene.remove(dustParticles[i].mesh);
+    for (let i = 0; i < dustParticles.length; i++) { scene.remove(dustParticles[i].mesh); dustParticles[i].mesh.material.dispose(); }
     dustParticles.length = 0;
     for (let i = 0; i < fireTrail.length; i++) scene.remove(fireTrail[i].mesh);
     fireTrail.length = 0;
@@ -8716,12 +8728,56 @@
     e.bumpHold = true;
     const side = Math.sign(playerX - LANE_X[e.lane]) || -1;
     playerX = LANE_X[e.lane] + side * OBST_W;
-    laneIdx = lastFrameLane;
+    laneIdx = laneAtRest;
     stunT = 4;
     copRoot.visible = true;
     cleanRunTimer = 0;
     sfx.clang();
     showToast(e.type === 'bus' ? 'BATEU NO TREM! Cuidado!' : 'BATEU NA PLACA! Cuidado!', 1800);
+    return false;
+  }
+
+  // Altura da rampa logo acima de uma distância relZ do centro do trem
+  function rampTopAt(relZ) {
+    const a = Math.abs(relZ);
+    if (a <= 8) return 4.55;
+    if (a <= 16) return (1 - (a - 8) / 8) * 4.55;
+    return 0;
+  }
+
+  // Contato com trem normal ou rampa. Batida de lado: rebate de volta para a faixa de onde veio.
+  // Batida de frente (já estava na faixa quando o trem normal chegou) mata.
+  function busContact(e, prevZ) {
+    const isRamp = e.isRamp;
+    const halfL = isRamp ? 16.5 : 3.1;
+    const dx = Math.abs(playerX - LANE_X[e.lane]);
+    const inX = dx < OBST_W;
+    // Estava bem dentro da faixa do trem (centro) quando a frente dele chegou: batida de frente
+    // Só encostando na quina (borda da faixa) ou entrando de lado: rebate
+    const DEEP_W = 0.8;
+    const wasDeep = e.prevDx !== undefined && e.prevDx < DEEP_W;
+    e.prevDx = dx;
+    if (!inX) { e.bumpHold = false; return false; }
+    if (!(Math.abs(e.z) < halfL || sweptOver(prevZ, e.z, halfL))) return false;
+    // Por cima do teto/rampa: é superfície, não batida
+    const top = isRamp ? rampTopAt(-e.z) : BUS_ROOF_Y;
+    if (playerY >= top - 0.1) return false;
+    // Centro da rampa: sobe pela inclinação (tratado no cálculo da altura)
+    if (isRamp && dx < 0.2) return false;
+    // Já está encostado na lateral neste contato: não conta de novo
+    if (e.bumpHold) return false;
+    if (!isRamp && wasDeep) return true;
+    // Bateu de lado de novo enquanto estava tonto: morre
+    if (stunT > 0) return true;
+    e.bumpHold = true;
+    const side = Math.sign(playerX - LANE_X[e.lane]) || -1;
+    playerX = LANE_X[e.lane] + side * OBST_W;
+    laneIdx = laneAtRest;
+    stunT = 4;
+    copRoot.visible = true;
+    cleanRunTimer = 0;
+    sfx.clang();
+    showToast(isRamp ? 'BATEU NA RAMPA! Cuidado!' : 'BATEU NO TREM! Cuidado!', 1800);
     return false;
   }
 
@@ -8764,7 +8820,9 @@
         sfx.speedUp();
       }
 
-      speed = Math.min(44, baseSpeed + speedLevel * 2.8 + score / 1500);
+      // Dificuldade só sobe a cada 3 níveis de velocidade (degrau), não a cada nível
+      const speedTier = Math.floor(speedLevel / 3);
+      speed = Math.min(44, baseSpeed + speedTier * 8.4);
       score += speed * dt * 4.5;
 
       sleepers.forEach(s => { s.position.z += speed * dt; if (s.position.z > 18) s.position.z -= 44 * 2.8; });
@@ -8775,7 +8833,7 @@
       if (spawnTimer <= 0) {
         spawnRow(-92);
         spawnExtraObstacle();
-        spawnTimer = Math.max(0.32, 1.32 - speedLevel * 0.1 - (speed - baseSpeed) * 0.02);
+        spawnTimer = Math.max(0.32, 1.32 - Math.floor(speedLevel / 3) * 0.3);
       }
 
       groundY = 0;
@@ -8789,7 +8847,7 @@
           continue;
         }
         // Trem normal: só dá para pousar no teto vindo de cima (não há como subir pela lateral)
-        if (e.type === 'bus' && !e.isRamp && Math.abs(-e.z) <= 3.0 && Math.abs(playerX - LANE_X[e.lane]) < 1.15 && playerY >= BUS_ROOF_Y - 0.6) {
+        if (e.type === 'bus' && !e.isRamp && Math.abs(-e.z) <= 3.0 && Math.abs(playerX - LANE_X[e.lane]) < 1.15 && playerY >= BUS_ROOF_Y - 0.1) {
           groundY = Math.max(groundY, BUS_ROOF_Y);
           continue;
         }
@@ -8809,6 +8867,7 @@
       const targetX = LANE_X[laneIdx];
       const dx = targetX - playerX;
       playerX += dx * Math.min(1, dt * 11);
+      if (Math.abs(targetX - playerX) < 0.05) laneAtRest = laneIdx;
       playerRoot.rotation.z = -dx * 0.12;
       if (stunT > 0) {
         stunT = Math.max(0, stunT - dt);
@@ -8850,7 +8909,7 @@
       if (fireTrailOn) {
         fireTrailTimer -= dt;
         if (fireTrailTimer <= 0) {
-          fireTrailTimer = 0.025;
+          fireTrailTimer = 0.04;
           fistRigs.forEach(r => {
             if (!r.fistGroup.visible) return;
             r.fistGroup.getWorldPosition(fireTrailV);
@@ -8861,12 +8920,11 @@
       if (dragonTrailOn && state === 'playing') {
         dragonTrailTimer -= dt;
         if (dragonTrailTimer <= 0) {
-          dragonTrailTimer = 0.03;
+          dragonTrailTimer = 0.05;
           fistRigs.forEach(r => {
             if (!r.dragonGroup.visible) return;
             r.dragonGroup.getWorldPosition(dragonTrailV);
             spawnDragonTrailPiece(dragonTrailV.x, dragonTrailV.y, dragonTrailV.z);
-            spawnDragonFlamePiece(dragonTrailV.x, dragonTrailV.y, dragonTrailV.z);
             spawnDragonFlamePiece(dragonTrailV.x, dragonTrailV.y, dragonTrailV.z);
           });
         }
@@ -8952,7 +9010,7 @@
         const moveSpeed = e.type === 'bus' ? (speed + (e.moving ? e.extraSpeed : 0)) : speed;
         if (e.ride) {
           // Moeda presa ao trem: segue a posição do trem (e some junto quando ele sai da pista)
-          if (e.ride.dead) { scene.remove(e.mesh); entities.splice(i, 1); continue; }
+          if (e.ride.dead) { releaseEntityMesh(e); entities.splice(i, 1); continue; }
           e.z = e.ride.z + e.rideOff;
           e.mesh.position.set(LANE_X[e.lane], BUS_ROOF_Y + 0.9 + e.ride.mesh.position.y, e.z);
           e.mesh.rotation.y += dt * 4;
@@ -8974,7 +9032,7 @@
             if (i === j) continue;
             const other = entities[j];
             if (other.lane === e.lane && other.type !== 'coin' && !other.moving && other.z > e.z && other.z - e.z < 12) {
-              scene.remove(other.mesh);
+              releaseEntityMesh(other);
               entities.splice(j, 1);
               if (j < i) i--;
             }
@@ -8996,37 +9054,27 @@
           });
         }
 
+        if (e.type === 'bus' && busContact(e, prevZ)) { endGame(); return; }
         const sameLane = Math.abs(playerX - LANE_X[e.lane]) < 0.98;
         const overlapsObs = Math.abs(playerX - LANE_X[e.lane]) < OBST_W;
         if (!overlapsObs) e.bumpHold = false;
-        if (sameLane || (e.type !== 'coin' && overlapsObs)) {
+        if (e.type !== 'bus' && (sameLane || (e.type !== 'coin' && overlapsObs))) {
           if (e.type === 'coin' && e.z > -1.0 && e.z < 1.0 && Math.abs(playerY + 0.88 - e.mesh.position.y) < 1.75) {
             if (gameMode === 'nocoin') { endGame(); return; }
             coins += 1;
             sfx.coin();
             document.getElementById('coins').textContent = coins;
-            scene.remove(e.mesh);
+            releaseEntityMesh(e);
             entities.splice(i, 1);
             continue;
           } else if (e.type === 'barrier' && sweptOver(prevZ, e.z, 0.52) && playerY < 1.2) {
             if (trainHit(e)) { endGame(); return; }
           } else if (e.type === 'block' && sweptOver(prevZ, e.z, 0.52) && slideT <= 0 && playerY < 3.1) {
             if (trainHit(e)) { endGame(); return; }
-          } else if (e.type === 'bus' && !e.isRamp && sweptOver(prevZ, e.z, 3.1) && playerY < BUS_ROOF_Y - 0.45) {
-            if (trainHit(e)) { endGame(); return; }
-          } else if (e.type === 'bus' && e.isRamp) {
-            const relZ = -e.z;
-            const dxRamp = Math.abs(playerX - LANE_X[e.lane]);
-            const bodyHit = dxRamp < 0.85 && relZ > -6.5 && relZ < 6.5 && playerY < 3.4 && groundY < 3.5;
-            // Lado da rampa: só a parte central do trem bate de lado; as partes inclinadas são de passagem
-            const sideRampHit = dxRamp >= 0.2 && dxRamp < 1.15 && relZ > -6.5 && relZ < 6.5 && playerY < 3.4 && groundY < 3.5;
-            if (bodyHit || sideRampHit) {
-              if (trainHit(e)) { endGame(); return; }
-            }
           }
         }
         e.wasOverlap = overlapsObs;
-        if (e.z > 22) { if (e.type === 'bus') e.dead = true; scene.remove(e.mesh); entities.splice(i, 1); }
+        if (e.z > 22) { if (e.type === 'bus') e.dead = true; releaseEntityMesh(e); entities.splice(i, 1); }
       }
 
       if (hasMovingTrainNearby) {
@@ -9040,7 +9088,7 @@
       }
 
       lastFrameLane = laneIdx;
-      document.getElementById('dist').textContent = Math.floor(score);
+      { const ds = Math.floor(score); if (ds !== lastDistShown) { lastDistShown = ds; document.getElementById('dist').textContent = ds; } }
       // A câmera só muda de altura quando o personagem pousa; no ar ela mantém a altura da última superfície
       if (playerY <= groundY + 0.15) camSurfaceY = groundY;
       const surfaceY = camSurfaceY;
@@ -9280,6 +9328,7 @@
     cleanRunTimer = 0; trainChugTimer = 0; copDuckT = 0;
     stunT = 0; playerRoot.visible = true;
     lastFrameLane = 1;
+    laneAtRest = 1;
     dizzyStars.forEach(st => { st.visible = false; });
     landSquash = 0; jumpStretch = 0; turnImpulse = 0; dizzyPhase = 0;
     speed = baseSpeed;
@@ -9304,6 +9353,7 @@
     copRoot.rotation.z = 0;
 
     document.getElementById('coins').textContent = '0';
+    lastDistShown = -1;
     document.getElementById('dist').textContent = '0';
     document.getElementById('speedLvl').textContent = '0';
     document.getElementById('timer').textContent = '00:00';
@@ -9489,7 +9539,8 @@
   }
 
   function slide() {
-    if (state !== 'playing' || slideT > 0) return;
+    if (state !== 'playing') return;
+    // Se já está no meio de uma cambalhota, reinicia a animação do zero
     slideT = rollDuration;
     jumpBufferT = 0;
     if (playerY > groundY) vy = -28;
@@ -9514,7 +9565,7 @@
       swipeConsumed = true;
       if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 1 : -1);
       else if (dy < 0) jump();
-      else if (slideT <= 0) slide();
+      else slide();
     }
   });
   const endDrag = () => { isDragging = false; swipeConsumed = false; };
@@ -9532,7 +9583,8 @@
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') move(-1);
     if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') move(1);
     if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w' || e.key === 'W') jump();
-    if ((e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') && slideT <= 0) slide();
+    // Ignora a repetição automática da tecla ao segurar, para não disparar cambalhotas sozinha
+    if (!e.repeat && (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S')) slide();
   });
 
   // Inicializa a sessão e exibe a tela de conta ou o lobby sobre a cena 3D ao vivo
